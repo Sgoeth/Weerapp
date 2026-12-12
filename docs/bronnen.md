@@ -21,6 +21,6 @@ Getest op 12 december 2026 met echte aanvragen vanuit de werkomgeving. "CORS" be
 Drie dingen kan de app niet rechtstreeks ophalen: MeteoAlarm (geen CORS), Rijkswaterstaat (geen CORS) en KNMI-bestanden met een eigen sleutel (die sleutel mag niet in de openbare code). Daarvoor is een klein hulpstapje nodig dat de gegevens klaarzet. Keuze volgt in fase 3; opties:
 
 1. **GitHub Actions** (aanbevolen): een geplande taak in dezelfde GitHub-repo haalt elke 15 minuten waarschuwingen en getij op en zet ze als bestand op de site. De KNMI-sleutel staat dan in de geheime instellingen van GitHub. Geen extra account nodig. Nadeel: GitHub start geplande taken soms 10 tot 30 minuten te laat.
-2. **Cloudflare Worker**: klein gratis tussenstation dat direct doorgeeft. Sneller, maar Roy heeft een extra account nodig.
+2. **Cloudflare Worker**: klein gratis tussenstation dat direct doorgeeft. Sneller, maar dan is een extra account nodig.
 
 Bliksem kan zonder hulpstap via EUMETSAT (MTG Lightning Imager). Radar via de anonieme KNMI-kaartendienst; de app vraagt dan één beeld per tijdstap (niet per tegel) om binnen 1 aanvraag per seconde te blijven.
