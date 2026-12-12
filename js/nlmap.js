@@ -47,7 +47,7 @@ export async function init() {
     <div class="row seg" id="mTog" aria-label="Extra op de kaart"></div>
     <div id="mInfo" class="tag">Tik op de kaart voor alle waarden op die plek.</div>
     <p class="tag" id="mExpl"></p>
-    <figure id="mFronts" hidden><img alt="Officiële analysekaart met fronten van de Deutscher Wetterdienst" src=""><figcaption class="tag">Fronten en luchtdruk: officiële analyse van de Deutscher Wetterdienst (Quelle: DWD). Driehoekjes: koufront, bolletjes: warmtefront.</figcaption></figure>
+    <figure id="mFronts" hidden><a target="_blank" rel="noopener"><img alt="Officiële analysekaart met fronten van de Deutscher Wetterdienst" src=""></a><figcaption class="tag">Fronten en luchtdruk: officiële analyse van de Deutscher Wetterdienst (Quelle: DWD). Driehoekjes: koufront, bolletjes: warmtefront, beide: occlusie. Tik op de kaart om hem groot te openen.</figcaption></figure>
    </div>`;
   try {
     map = await createMap('nlmap', { center: VIEWS[view][1], zoom: VIEWS[view][2] });
@@ -252,7 +252,7 @@ function info() {
 
 function fronts() {
   const f = $('mFronts'); f.hidden = !on.fronts;
-  if (on.fronts) f.querySelector('img').src = DWD_FRONTS + '?t=' + Math.floor(Date.now() / 36e5);
+  if (on.fronts) { const u = DWD_FRONTS + '?t=' + Math.floor(Date.now() / 36e5); f.querySelector('img').src = u; f.querySelector('a').href = u; }
 }
 
 // ---------- bewegende windstromen ----------

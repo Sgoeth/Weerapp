@@ -177,3 +177,4 @@ body.noscroll{overflow:hidden}
 .lgu+.lg{margin-top:4px}
 .mapcard .row{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
 .card{min-width:0}
+#mFronts{margin:8px 0 0}#mFronts img{display:block}
