@@ -1,0 +1,91 @@
+// Gedeelde kaart: MapLibre met de gedetailleerde OpenFreeMap-stijl "Liberty", in donker zelf omgekleurd.
+const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
+let styleCache = null;
+export const isDark = () => { const a = document.documentElement.dataset.theme; return a ? a === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
+
+export async function loadLib() {
+  if (window.maplibregl) return window.maplibregl;
+  await new Promise((ok, fail) => {
+    const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'vendor/maplibre-gl.css'; document.head.appendChild(l);
+    const s = document.createElement('script'); s.src = 'vendor/maplibre-gl.js'; s.onload = ok; s.onerror = () => fail(new Error('kaartbibliotheek niet geladen')); document.head.appendChild(s);
+  });
+  return window.maplibregl;
+}
+
+// ---------- kleuren omzetten voor donker ----------
+function parse(c) {
+  let m = c.match(/^#([0-9a-f]{3,8})$/i);
+  if (m) { let h = m[1]; if (h.length <= 4) h = [...h].map(x => x + x).join(''); return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), h.length === 8 ? parseInt(h.slice(6, 8), 16) / 255 : 1]; }
+  m = c.match(/^rgba?\(([^)]+)\)$/); if (m) { const p = m[1].split(',').map(parseFloat); return [p[0], p[1], p[2], p[3] ?? 1]; }
+  m = c.match(/^hsla?\(([^)]+)\)$/); if (m) { const p = m[1].split(',').map(parseFloat); return [...hsl2rgb(p[0], p[1] / 100, p[2] / 100), p[3] ?? 1]; }
+  return null;
+}
+function rgb2hsl(r, g, b) { r /= 255; g /= 255; b /= 255; const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2; if (mx === mn) return [0, 0, l]; const d = mx - mn, s = l > .5 ? d / (2 - mx - mn) : d / (mx + mn); let h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; return [h * 60, s, l]; }
+function hsl2rgb(h, s, l) { const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l), f = n => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)); return [f(0) * 255, f(8) * 255, f(4) * 255].map(Math.round); }
+// Licht wordt donker met een vleugje aqua; kleur blijft herkenbaar (water blauw, bos groen, wegen licht).
+function darken(c) {
+  const p = parse(c); if (!p) return c;
+  let [h, s, l] = rgb2hsl(p[0], p[1], p[2]);
+  l = 0.08 + (1 - l) * 0.55; s = s * 0.55;
+  if (s < 0.08) { h = 175; s = 0.18; } // grijstinten krijgen de aqua-tint van de app
+  const [r, g, b] = hsl2rgb(h, s, Math.min(.92, l));
+  return 'rgba(' + r + ',' + g + ',' + b + ',' + p[3] + ')';
+}
+function lightText(c) { const p = parse(c); if (!p) return c; const [h, s] = rgb2hsl(p[0], p[1], p[2]); const [r, g, b] = hsl2rgb(h, s * .4, .85); return 'rgba(' + r + ',' + g + ',' + b + ',' + p[3] + ')'; }
+const deep = (v, f) => typeof v === 'string' ? f(v) : Array.isArray(v) ? v.map(x => deep(x, f)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x, f)])) : v;
+
+export async function style() {
+  if (!styleCache) styleCache = await (await fetch(STYLE_URL)).json();
+  const st = structuredClone(styleCache), dark = isDark();
+  for (const l of st.layers) {
+    if (l.type === 'symbol' && l.layout?.['text-field']) l.layout['text-field'] = ['coalesce', ['get', 'name:nl'], ['get', 'name:latin'], ['get', 'name']];
+    if (!dark || !l.paint) continue;
+    for (const k of Object.keys(l.paint)) {
+      if (k === 'text-color') l.paint[k] = deep(l.paint[k], lightText);
+      else if (k === 'text-halo-color') l.paint[k] = 'rgba(3,26,26,.85)';
+      else if (/color$/.test(k)) l.paint[k] = deep(l.paint[k], darken);
+    }
+    if (l.type === 'raster') l.paint['raster-brightness-max'] = 0.35;
+  }
+  return st;
+}
+export const firstLabel = map => map.getStyle().layers.find(l => l.type === 'symbol')?.id;
+
+export async function createMap(el, opt) {
+  const ml = await loadLib();
+  const map = new ml.Map({ container: el, style: await style(), center: opt.center, zoom: opt.zoom, attributionControl: { compact: true },
+    dragRotate: false, pitchWithRotate: false, touchPitch: false, maxZoom: 13, fadeDuration: 0, ...opt.extra });
+  map.touchZoomRotate.disableRotation();
+  map.addControl(new ml.NavigationControl({ showCompass: false }), 'top-right');
+  await new Promise(r => map.once('load', r));
+  // Bronvermelding ingeklapt starten (i-knopje), anders bedekt die een deel van de kaart
+  map.getContainer().querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
+  return map;
+}
+// Na een thema-wissel de stijl opnieuw zetten en eigen lagen terugzetten.
+export async function restyle(map, readd) { map.setStyle(await style(), { diff: false }); map.once('style.load', readd); }
+
+// ---------- kleurschalen in duidelijke klassen ----------
+export const SCALES = {
+  // Zelfde kleuren als de KNMI-radar (stijl precip-smooth-white-to-purple), zodat radar en model te vergelijken zijn
+  rain: { unit: 'mm per uur', stops: [[0.1, '#cdeeff'], [0.2, '#a4e1ff'], [0.5, '#2579f2'], [1, '#10bb88'], [2, '#8acc3a'], [5, '#f8830b'], [10, '#e3340f'], [20, '#b10256'], [40, '#8d01da']], labels: [[0, '0,1'], [2, '0,5'], [4, '2'], [6, '10'], [8, '40']] },
+  snow: { stops: [[0.05, '#f3c9f3'], [0.3, '#d98ad9'], [1, '#b04fc0'], [3, '#7a1f8f']] },
+  wind: { unit: 'km/u (Beaufort-grenzen)', stops: [[0, 'rgba(230,245,243,.15)'], [12, '#bfe8d0'], [20, '#86d0a0'], [29, '#46ad64'], [39, '#f2d33a'], [50, '#f39c34'], [62, '#e0552f'], [75, '#c4213b'], [89, '#8b1fa2'], [103, '#4b0f6b']], labels: ['3 Bft', '5', '7', '9', '11'] },
+  gust: { unit: 'km/u', stops: [[0, 'rgba(230,245,243,.15)'], [30, '#bfe8d0'], [40, '#86d0a0'], [50, '#f2d33a'], [62, '#f39c34'], [75, '#e0552f'], [90, '#c4213b'], [100, '#8b1fa2'], [120, '#4b0f6b']], labels: ['30', '60', '90', '120 km/u'] },
+  temp: { unit: '°C', stops: [[-15, '#3b1d8f'], [-10, '#5b3cc4'], [-5, '#3d6fe0'], [0, '#6fb1f2'], [5, '#8fd6cf'], [10, '#a8e08a'], [15, '#f2e35a'], [20, '#f5a63a'], [25, '#e8602c'], [30, '#c4213b'], [35, '#7a0f3a']], labels: ['-15', '0', '15', '30 °C'] },
+  cloud: { unit: '% bedekt', stops: [[10, 'rgba(255,255,255,.12)'], [30, 'rgba(235,238,242,.35)'], [60, 'rgba(215,220,228,.58)'], [85, 'rgba(190,197,207,.75)'], [97, 'rgba(165,172,184,.85)']], labels: ['helder', 'half', 'dicht'] },
+  thunder: { unit: 'kans op onweer', stops: [[1, '#f9e79f'], [2, '#f5c242'], [3, '#f08a1c'], [4, '#d0362f'], [5, '#8b1fa2']], labels: ['klein', 'matig', 'groot'] },
+  vis: { unit: 'zicht', stops: [[0, 'rgba(105,110,122,.9)'], [200, 'rgba(140,145,156,.8)'], [1000, 'rgba(175,180,190,.65)'], [3000, 'rgba(205,208,215,.45)'], [5000, 'rgba(225,228,232,0)']], labels: ['<200 m', '1 km', '5 km'] }
+};
+export const css2rgba = c => { const p = parse(c); return p ? [p[0], p[1], p[2], Math.round(p[3] * 255)] : [0, 0, 0, 0]; };
+// Klasse kiezen (geen vloeiend verloop: zo zijn de klassen goed te onderscheiden)
+export function classColor(stops, v) { let c = null; for (const [t, col] of stops) if (v >= t) c = col; return c; }
+export function legendHtml(key) {
+  const s = SCALES[key]; if (!s) return '';
+  const n = s.stops.length, L = s.labels || [];
+  // Labels als [klasse, tekst] staan precies onder het begin van die klasse
+  const ax = Array.isArray(L[0])
+    ? '<div class="ax abs">' + L.map(([i, t]) => '<span style="left:' + (i / n * 100).toFixed(1) + '%">' + t + '</span>').join('') + '</div>'
+    : '<div class="ax">' + L.map(l => '<span>' + l + '</span>').join('') + '</div>';
+  return (s.unit ? '<div class="lgu">' + s.unit + '</div>' : '') + '<div class="lg">' + s.stops.map(([, c]) => '<i style="background:' + c + '"></i>').join('') + '</div>' + ax;
+}
