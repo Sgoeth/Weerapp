@@ -6,7 +6,7 @@ Alles gaat via de website van GitHub en de Claude-app. Je hebt geen terminal nod
 1. Ga naar github.com en maak een gratis account (of log in).
 2. Zeg tegen Claude: "Mijn GitHub-naam is …".
 
-## Stap 2: Claude zet de app online (jij hoeft niets te doen)
+## Stap 2: GitHub Pages aanzetten (1 minuut)
 Repository Weerapp → Settings → Pages → bij Source: **Deploy from a branch** → Branch **main**, map **/ (root)** → Save.
 Na een paar minuten staat de app op `https://sgoeth.github.io/Weerapp/`.
 
