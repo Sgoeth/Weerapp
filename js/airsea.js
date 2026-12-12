@@ -4,8 +4,8 @@ import { esc } from './nl.js';
 import { hm, dirLong, nl1, r0 } from './text.js';
 
 const $ = id => document.getElementById(id);
-const AQ = 'https://air-quality-api.open-meteo.com/v1/air-quality?' + new URLSearchParams({
-  latitude: 52.632, longitude: 4.748, timezone: 'Europe/Amsterdam', timeformat: 'unixtime', forecast_days: 2,
+const AQ = loc => 'https://air-quality-api.open-meteo.com/v1/air-quality?' + new URLSearchParams({
+  latitude: loc.lat, longitude: loc.lon, timezone: 'Europe/Amsterdam', timeformat: 'unixtime', forecast_days: 2,
   current: 'european_aqi,pm2_5,pm10,nitrogen_dioxide,ozone',
   hourly: 'european_aqi,alder_pollen,birch_pollen,grass_pollen,mugwort_pollen,ragweed_pollen'
 });
@@ -17,8 +17,8 @@ const SEA = 'https://marine-api.open-meteo.com/v1/marine?' + new URLSearchParams
 const POLLEN = [['alder_pollen', 'Els', [1, 4], 10, 100], ['birch_pollen', 'Berk', [3, 5], 10, 100], ['grass_pollen', 'Gras', [5, 8], 10, 50],
   ['mugwort_pollen', 'Bijvoet', [7, 9], 10, 30], ['ragweed_pollen', 'Ambrosia', [8, 10], 5, 20]];
 
-export async function loadAirSea(force) {
-  const [aq, sea] = await Promise.all([cached('aq', AQ, 60 * 60e3, force), cached('sea', SEA, 60 * 60e3, force)]);
+export async function loadAirSea(force, loc = { key: 'alk', lat: 52.632, lon: 4.748 }) {
+  const [aq, sea] = await Promise.all([cached('aq' + (loc.key === 'alk' ? '' : ':' + loc.key), AQ(loc), 60 * 60e3, force), cached('sea', SEA, 60 * 60e3, force)]);
   return { aq, sea };
 }
 

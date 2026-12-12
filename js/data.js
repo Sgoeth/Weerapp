@@ -31,10 +31,12 @@ export function ensembleUrl(loc = LOC) {
 
 import { cached } from './net.js';
 
-export async function load(force = false) {
+export async function load(force = false, loc = LOC) {
+  // Alkmaar houdt de korte sleutels, zodat bewaarde gegevens blijven werken
+  const k = loc.key && loc.key !== 'alk' ? ':' + loc.key : '';
   const [fc, ens] = await Promise.all([
-    cached('fc', forecastUrl(), FRESH.fc, force),
-    cached('ens', ensembleUrl(), FRESH.ens, force)
+    cached('fc' + k, forecastUrl(loc), FRESH.fc, force),
+    cached('ens' + k, ensembleUrl(loc), FRESH.ens, force)
   ]);
   return { fc, ens, model: fc.data ? build(fc.data, ens.data) : null };
 }

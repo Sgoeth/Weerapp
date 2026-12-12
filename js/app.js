@@ -1,6 +1,7 @@
 // Opstart, tabbladen, kleurstand en verversen.
 import { load } from './data.js';
 import { cached } from './net.js';
+import { current, renderPlaces } from './places.js';
 import { renderNL, rerenderNL } from './nl.js';
 let nlmap = null;
 
@@ -33,9 +34,13 @@ $('t-us').onclick = () => showTab('us');
 let state = null;
 let nc = null; // KNMI-radarverwachting voor Alkmaar (2 uur), voor het droogvenster
 async function nowcastNL() {
-  if (nc?.data && Date.now() - nc.at < 5 * 60e3) return nc;
-  try { const r = await (await import('./knmi.js')).nowcast(52.632, 4.748); nc = { data: r?.data || null, at: Date.now() }; }
-  catch (e) { nc = { data: nc?.data || null, at: nc?.at || Date.now(), error: navigator.onLine ? 'geen verbinding met de server' : 'geen internet' }; }
+  const loc = current();
+  if (nc?.data && nc.key === loc.key && Date.now() - nc.at < 5 * 60e3) return nc;
+  if (nc?.key !== loc.key) nc = null;
+  // KNMI-radarverwachting dekt alleen Nederland en omgeving
+  if (loc.lat < 49.4 || loc.lat > 55.7 || loc.lon < 0.6 || loc.lon > 10.4) return nc;
+  try { const r = await (await import('./knmi.js')).nowcast(loc.lat, loc.lon); nc = { key: loc.key, data: r?.data || null, at: Date.now() }; }
+  catch (e) { nc = { key: loc.key, data: nc?.data || null, at: nc?.at || Date.now(), error: navigator.onLine ? 'geen verbinding met de server' : 'geen internet' }; }
   return nc;
 }
 // Waarschuwingen en getijden komen van de hulpstap (data/hulp.json op de eigen site)
@@ -56,13 +61,18 @@ function extra() {
   return { nowcast: nc && !nc.error ? nc.data : null, warnings: w ? { items: w.data, error: w.error } : null, sources: S };
 }
 async function side(force) {
-  await Promise.all([loadHulp(force), (async () => { asMod = asMod || await import('./airsea.js'); as = await asMod.loadAirSea(force); })()]);
+  await Promise.all([loadHulp(force), (async () => { asMod = asMod || await import('./airsea.js'); as = await asMod.loadAirSea(force, current()); })()]);
   asMod.renderAirSea(as, hulp?.getij);
 }
 async function refresh(force) {
   const ncP = nowcastNL(); // eerst in de KNMI-wachtrij, vóór de kaartbeelden
   const sideP = side(force).catch(e => console.error(e));
-  state = await load(force);
+  const loc = current();
+  $('placeName').textContent = loc.name;
+  const st = await load(force, loc);
+  if (current().key !== loc.key) return; // intussen een andere plek gekozen
+  state = st;
+  if (state.model) state.model.place = loc.name;
   if (!nlmap) import('./nlmap.js').then(m => { nlmap = m; m.init(); }).catch(e => console.error(e));
   if (!state.model) {
     await sideP; renderNL(state, extra());
@@ -74,6 +84,7 @@ async function refresh(force) {
   await Promise.all([ncP, sideP]); renderNL(state, extra());
 }
 
+renderPlaces(() => { $('head').textContent = 'Even geduld'; $('talk').textContent = ''; refresh(); });
 refresh();
 import('./push.js').then(m => m.renderPush()).catch(e => console.error(e));
 showTab(localStorage.getItem('weer:tab') || 'nl');

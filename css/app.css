@@ -188,3 +188,5 @@ body.noscroll{overflow:hidden}
 .big2 .dot{width:14px;height:14px}.dot.slecht{background:#d0362f}
 .pairs{display:grid;grid-template-columns:1fr auto;gap:4px 12px;margin-top:8px;font-size:14.5px}.pairs b{text-align:right}
 .btn{background:var(--btn);color:var(--btnink);border-color:var(--btn)}#push{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}#push h3{margin:0;font-size:16px}
+.plform{display:flex;gap:8px;margin:8px 0}.plform input{flex:1;min-width:0;font:16px Figtree,system-ui,sans-serif;padding:9px 14px;border-radius:99px;border:1px solid var(--edge);background:var(--glass);color:var(--ink)}
+#places span[data-del]{margin-left:6px;font-size:16px;opacity:.8}
