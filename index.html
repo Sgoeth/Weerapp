@@ -16,25 +16,50 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 </head><body>
 <main>
-<header>
- <h1>Weer Alkmaar</h1>
- <p class="status" id="status" aria-live="polite">Gegevens worden geladen…</p>
- <div class="row seg" id="theme" aria-label="Kleurstand"></div>
+<header class="top">
+ <div class="tabs" role="tablist" aria-label="Tabblad">
+  <button role="tab" id="t-nl" aria-controls="p-nl" aria-selected="true">Alkmaar</button>
+  <button role="tab" id="t-us" aria-controls="p-us" aria-selected="false">Tornado VS</button>
+ </div>
+ <button id="theme" class="ghost" aria-label="Kleurstand">Auto</button>
 </header>
 
-<section class="card" aria-live="polite"><h2 id="head" class="skel">Even geduld</h2><p id="talk"></p></section>
+<!-- ======================= Alkmaar ======================= -->
+<section id="p-nl" role="tabpanel" aria-labelledby="t-nl" class="panel">
+ <div class="row" id="places" aria-label="Plek"></div>
 
-<nav class="row" id="hor" aria-label="Vooruitkijken"></nav>
-<div class="tiles" id="tiles"></div>
+ <section class="card hero" aria-live="polite">
+  <div class="heroTop"><div><div class="big" id="nowT">–</div><div class="tag" id="nowF"></div></div>
+   <div class="heroR"><h1 id="placeName">Alkmaar</h1><p class="status" id="status">Gegevens worden geladen…</p></div></div>
+  <div id="warn"></div>
+  <h2 id="head" class="skel">Even geduld</h2><p id="talk"></p>
+  <div id="dry"></div>
+ </section>
 
-<section class="card"><h2 id="ct">Verloop</h2><div class="chart" id="chart"></div></section>
+ <nav class="row" id="hor" aria-label="Vooruitkijken"></nav>
+ <div class="tiles" id="tiles"></div>
 
-<section class="card"><h2>Nu in Alkmaar</h2><p class="tag" style="margin-bottom:8px">Berekend door de weermodellen voor dit moment. Het zijn geen metingen van een weerstation.</p><div class="kv" id="now"></div></section>
+ <section class="card" id="nlmapCard" hidden><div id="nlmap"></div></section>
 
-<section class="card"><h2>Per dag</h2><p class="tag" style="margin-bottom:6px">Zekerheid: <b>goed</b> als de modellen het eens zijn, <b>redelijk</b> bij kleine verschillen, <b>trend</b> als ze uiteenlopen of het verder dan een week vooruit is.</p><div id="days"></div></section>
+ <section class="card"><h2 id="ct">Verloop</h2>
+  <div class="row seg" id="topic" aria-label="Onderwerp grafiek"></div>
+  <div class="chart" id="chart"></div></section>
 
-<section class="card"><h2 style="margin-bottom:8px">Bronnen</h2><div class="src" id="src"></div>
-<p class="tag">Weergegevens: <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0), met de modellen van KNMI (HARMONIE), ECMWF en DWD (ICON). De eerste 2,5 dag komt de verwachting uit het KNMI-model, daarna uit ECMWF.</p></section>
+ <section class="card"><h2>Nu</h2><p class="tag">Berekend door de weermodellen, geen meting.</p>
+  <div class="mini" id="nowMain"></div>
+  <details class="more"><summary>Alle waarden</summary><div class="kv" id="now"></div></details></section>
+
+ <section class="card"><h2>Per dag</h2><div id="days"></div>
+  <button class="ghost wide" id="moreDays">Toon 14 dagen</button></section>
+
+ <section class="card" id="airsea" hidden></section>
+
+ <details class="card more" id="srcCard"><summary><h2 style="display:inline">Bronnen</h2></summary><div class="src" id="src"></div>
+  <p class="tag">Weergegevens: <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0), met de modellen van KNMI (HARMONIE), ECMWF en DWD (ICON). De eerste 2,5 dag komt de verwachting uit het KNMI-model, daarna uit ECMWF.</p></details>
+</section>
+
+<!-- ======================= Tornado VS ======================= -->
+<section id="p-us" role="tabpanel" aria-labelledby="t-us" class="panel" hidden></section>
 </main>
 <script type="module" src="js/app.js"></script>
 </body></html>

@@ -15,6 +15,8 @@ export const when = ts => {
   if (d === 'morgen' && h < 6) return 'vannacht ' + hm(ts); // "morgen 03:00" leest als morgenmiddag-dag
   return (d === 'vandaag' ? '' : d + ' ') + hm(ts);
 };
+// "rond 15:00", "vannacht rond 03:00", "morgen rond 15:00"
+export const about = ts => { const w = when(ts), i = w.lastIndexOf(' '); return i < 0 ? 'rond ' + w : w.slice(0, i) + ' rond ' + w.slice(i + 1); };
 export const r0 = x => Math.round(x) === 0 ? 0 : Math.round(x); // geen "-0"
 export const nl1 = x => x.toFixed(1).replace('.', ',');
 
@@ -89,9 +91,9 @@ export function story(model, i0, H, label) {
   } else if (wetIdx[0] === 0) {
     const dry = rn.findIndex((o, k) => k > 0 && !wet(o) && (!rn[k + 1] || !wet(rn[k + 1])));
     s.push('Op dit moment valt er ' + (rn[0].snow > 0 ? 'sneeuw' : 'regen') + '. ' +
-      (dry > 0 ? 'Rond ' + when(win[dry].ts) + ' wordt het droog.' : 'Dat houdt ' + period(H, label) + ' aan.'));
+      (dry > 0 ? cap(about(win[dry].ts)) + ' wordt het droog.' : 'Dat houdt ' + period(H, label) + ' aan.'));
   } else {
-    s.push('Droog tot ongeveer ' + when(win[wetIdx[0]].ts) + ', daarna ' + intensity(max(rn, o => o.pr)) + kind + '.');
+    s.push('Droog tot ' + about(win[wetIdx[0]].ts) + ', daarna ' + intensity(max(rn, o => o.pr)) + kind + '.');
   }
   if (total >= 0.3) s.push('In totaal ' + (snowSum > 0.2 ? nl1(snowSum) + ' cm sneeuw' : nl1(total) + ' mm') + '.');
 
@@ -180,8 +182,8 @@ export function daySummaries(model) {
 // Zekerheid uit twee dingen: verschil tussen de drie modellen en de spreiding in het ensemble.
 function certainty(d) {
   const per = MODELS.map(m => {
-    const t = d.hours.map(o => o.m[m]?.temp).filter(x => x != null), p = d.hours.map(o => o.m[m]?.pr).filter(x => x != null);
-    return t.length >= Math.min(18, d.hours.length - 2) ? { tmax: Math.max(...t), pr: p.reduce((s, x) => s + x, 0) } : null;
+    const t = d.hours.map(o => o.m[m]?.temp).filter(x => x != null), p = d.hours.map(o => o.m[m]?.pr).filter(x => x != null), g = d.hours.map(o => o.m[m]?.wg).filter(x => x != null);
+    return t.length >= Math.min(18, d.hours.length - 2) ? { model: m, tmin: Math.min(...t), tmax: Math.max(...t), pr: p.reduce((s, x) => s + x, 0), gmax: g.length ? Math.max(...g) : null } : null;
   }).filter(Boolean);
   const tsd = d.hours.map(o => o.ens?.tsd).filter(x => x != null);
   const ensSd = tsd.length ? tsd.reduce((s, x) => s + x, 0) / tsd.length : null;
@@ -199,9 +201,9 @@ function certainty(d) {
   if (ensSd != null) { if (ensSd > 3) { score = 2; why.push('grote spreiding in het ensemble'); } else if (ensSd > 1.6) score = Math.max(score, 1); }
   if (d.lead >= 7) { score = 2; if (!why.length) why.push('meer dan een week vooruit'); }
   else if (d.lead >= 4) score = Math.max(score, 1);
-  if (per.length < 2 && d.lead >= 3) { score = Math.max(score, 1); }
+  if (per.length < 2 && d.lead >= 3) score = Math.max(score, 1);
   if (!why.length) why.push(per.length >= 2 ? 'modellen zijn het eens' : 'alleen één model beschikbaar');
-  return { cert: ['goed', 'redelijk', 'trend'][score], why: why.join(', '), models: per.length };
+  return { cert: ['goed', 'redelijk', 'trend'][score], why: why.join(', '), models: per };
 }
 
 export function dayLine(d) {
@@ -214,4 +216,14 @@ export function dayLine(d) {
   if (d.storm >= 2) parts.push('kans op onweer');
   if (d.ice >= 2) parts.push('kans op gladheid');
   return parts.join(' · ');
+}
+
+// Eén of twee woorden voor de dagregel
+export function dayWord(d) {
+  if (d.snow > 0.2) return 'sneeuw';
+  if (d.storm >= 2) return 'onweersbuien';
+  if (d.pr >= 5) return 'veel regen';
+  if (d.pr >= 1) return d.hours.reduce((s, o) => s + (o.showers ?? 0), 0) > d.pr / 2 ? 'buien' : 'regen';
+  if (d.pr >= 0.3) return 'beetje regen';
+  return d.sun > 60 ? 'zonnig' : d.sun > 30 ? 'zon en wolken' : 'bewolkt';
 }
