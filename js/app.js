@@ -64,6 +64,7 @@ async function side(force) {
   await Promise.all([loadHulp(force), (async () => { asMod = asMod || await import('./airsea.js'); as = await asMod.loadAirSea(force, current()); })()]);
   asMod.renderAirSea(as, hulp?.getij);
 }
+const pushNC = () => nlmap?.setNowcast?.(nc && !nc.error ? nc.data : null, current().name);
 async function refresh(force) {
   const ncP = nowcastNL(); // eerst in de KNMI-wachtrij, vóór de kaartbeelden
   const sideP = side(force).catch(e => console.error(e));
@@ -73,15 +74,15 @@ async function refresh(force) {
   if (current().key !== loc.key) return; // intussen een andere plek gekozen
   state = st;
   if (state.model) state.model.place = loc.name;
-  if (!nlmap) import('./nlmap.js').then(m => { nlmap = m; m.init(); }).catch(e => console.error(e));
+  if (!nlmap) import('./nlmap.js').then(async m => { nlmap = m; await m.init(); pushNC(); }).catch(e => console.error(e));
   if (!state.model) {
-    await sideP; renderNL(state, extra());
+    await sideP; renderNL(state, extra()); ncP.then(pushNC);
     $('head').textContent = 'Geen gegevens';
     $('talk').textContent = 'Er zijn nog geen gegevens bewaard en de bron is niet bereikbaar. Probeer het later opnieuw.';
     return;
   }
   renderNL(state, extra());
-  await Promise.all([ncP, sideP]); renderNL(state, extra());
+  await Promise.all([ncP, sideP]); renderNL(state, extra()); pushNC();
 }
 
 renderPlaces(() => { $('head').textContent = 'Even geduld'; $('talk').textContent = ''; refresh(); });

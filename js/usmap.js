@@ -1,5 +1,5 @@
 // Tornadokaart VS: NEXRAD-radar (IEM) met animatie, SPC-risico, NWS-waarschuwingen, meldingen (24 uur) en tornadosporen (schadeonderzoek).
-import { createMap, restyle as restyleMap, firstLabel, isDark } from './wmap.js';
+import { createMap, restyle as restyleMap, firstLabel, weatherBefore, isDark } from './wmap.js';
 import { esc } from './nl.js';
 
 const $ = id => document.getElementById(id);
@@ -61,10 +61,10 @@ function chips() {
 
 // ---------- lagen ----------
 function addAll() {
-  const before = firstLabel(map);
+  const before = weatherBefore(map), labels = firstLabel(map);
   FRAMES.forEach((m, i) => {
     map.addSource('nx' + i, { type: 'raster', tiles: [tileUrl(m)], tileSize: 256, maxzoom: 8, attribution: 'Radar: NWS NEXRAD via Iowa State (IEM)' });
-    map.addLayer({ id: 'nx' + i, type: 'raster', source: 'nx' + i, paint: { 'raster-opacity': 0, 'raster-opacity-transition': { duration: 250 }, 'raster-fade-duration': 0 } }, before);
+    map.addLayer({ id: 'nx' + i, type: 'raster', source: 'nx' + i, paint: { 'raster-opacity': 0, 'raster-opacity-transition': { duration: 250 }, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, before);
   });
   const empty = { type: 'FeatureCollection', features: [] };
   for (const s of ['cat', 'torn', 'sig', 'warn', 'lsr', 'tracks']) map.addSource(s, { type: 'geojson', data: empty });
@@ -73,10 +73,10 @@ function addAll() {
   map.addLayer({ id: 'catl', type: 'line', source: 'cat', paint: { 'line-color': ['get', 'stroke'], 'line-width': 1.2 } }, 'nx0');
   map.addLayer({ id: 'torn', type: 'fill', source: 'torn', paint: { 'fill-color': ['get', 'fill'], 'fill-opacity': .42 } }, 'nx0');
   map.addLayer({ id: 'tornl', type: 'line', source: 'torn', paint: { 'line-color': ['get', 'stroke'], 'line-width': 1.4 } }, 'nx0');
-  map.addLayer({ id: 'sig', type: 'line', source: 'sig', paint: { 'line-color': isDark() ? '#fff' : '#000', 'line-width': 2, 'line-dasharray': [2, 2] } }, before);
-  map.addLayer({ id: 'tracks', type: 'line', source: 'tracks', layout: { 'line-cap': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': ['get', 'w'] } }, before);
-  map.addLayer({ id: 'warnf', type: 'fill', source: 'warn', paint: { 'fill-color': ['get', 'c'], 'fill-opacity': ['case', ['get', 'emerg'], .45, .16] } }, before);
-  map.addLayer({ id: 'warn', type: 'line', source: 'warn', paint: { 'line-color': ['get', 'c'], 'line-width': ['case', ['get', 'emerg'], 4, 2.4] } }, before);
+  map.addLayer({ id: 'sig', type: 'line', source: 'sig', paint: { 'line-color': isDark() ? '#fff' : '#000', 'line-width': 2, 'line-dasharray': [2, 2] } }, labels);
+  map.addLayer({ id: 'tracks', type: 'line', source: 'tracks', layout: { 'line-cap': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': ['get', 'w'] } }, labels);
+  map.addLayer({ id: 'warnf', type: 'fill', source: 'warn', paint: { 'fill-color': ['get', 'c'], 'fill-opacity': ['case', ['get', 'emerg'], .45, .16] } }, labels);
+  map.addLayer({ id: 'warn', type: 'line', source: 'warn', paint: { 'line-color': ['get', 'c'], 'line-width': ['case', ['get', 'emerg'], 4, 2.4] } }, labels);
   map.addLayer({ id: 'lsr', type: 'circle', source: 'lsr', paint: { 'circle-color': ['get', 'c'], 'circle-radius': ['case', ['==', ['get', 'k'], 'TORNADO'], 6, 4], 'circle-stroke-color': isDark() ? '#031a1a' : '#fff', 'circle-stroke-width': 1.5 } });
   data2map(); vis(); showFrame(frame, true);
 }
@@ -111,7 +111,7 @@ function showFrame(i, instant) {
   frame = i; if ($('uT')) $('uT').value = i;
   const m = FRAMES[i]; $('uTl') && ($('uTl').textContent = m ? m + ' min geleden' : 'Nu');
   if (!map?.getLayer('nx0')) return;
-  FRAMES.forEach((_, k) => map.setPaintProperty('nx' + k, 'raster-opacity', on.radar && k === i ? .82 : 0));
+  FRAMES.forEach((_, k) => map.setPaintProperty('nx' + k, 'raster-opacity', on.radar && k === i ? .72 : 0));
 }
 function play() { $('uPlay').textContent = 'Stop'; let i = 0; showFrame(0); timer = setInterval(() => { i = (i + 1) % (FRAMES.length + 2); showFrame(Math.min(i, FRAMES.length - 1)); }, 700); }
 function stop() { clearInterval(timer); timer = 0; $('uPlay') && ($('uPlay').textContent = 'Afspelen'); }

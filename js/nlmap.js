@@ -1,7 +1,7 @@
 // Kaart in de Alkmaar-tab.
-import { createMap, restyle, firstLabel, SCALES, classColor, css2rgba, legendHtml, isDark } from './wmap.js';
+import { createMap, restyle, firstLabel, weatherBefore, SCALES, classColor, css2rgba, legendHtml, isDark, rainRGBA } from './wmap.js';
 import { grid, sample, nearestT, isobars, centres } from './grid.js';
-import { radarTimes, frameUrl, throttled } from './knmi.js';
+import { radarTimes, frameUrl, recolor } from './knmi.js';
 import { bft, DIR, dirI, r0, nl1, hm, when } from './text.js';
 import { esc } from './nl.js';
 
@@ -43,6 +43,7 @@ export async function init() {
     <button class="fsbtn" id="mFull" aria-label="Kaart op volledig scherm">⤢</button><div class="mapmsg" id="mMsg" hidden></div></div>
    <div class="pad">
     <div id="mLegend"></div>
+    <div id="mRainG"></div>
     <div class="time"><button id="mPlay">Afspelen</button><input id="mT" type="range" min="0" step="1" aria-label="Tijdstip op de kaart"><span id="mTl"></span></div>
     <div class="row seg" id="mTog" aria-label="Extra op de kaart"></div>
     <div id="mInfo" class="tag">Tik op de kaart voor alle waarden op die plek.</div>
@@ -54,7 +55,7 @@ export async function init() {
   } catch (e) { $('nlmap').innerHTML = '<p class="status bad" style="padding:16px">De kaart kon niet laden: ' + esc(e.message) + '</p>'; return; }
   flow = new Flow(map, $('flowc'));
   map.on('click', e => { pick = [e.lngLat.lng, e.lngLat.lat]; info(); marker(); });
-  map.on('moveend', () => { const r = wantRegion(); if (r !== region && FIELDS[field][1] && field !== 'radar') loadGrid(); else if (field === 'radar' && regionOf() !== radar?.where) loadRadar(); });
+  map.on('moveend', () => { const r = wantRegion(); if (FIELDS[field][1] && field !== 'radar' && r === region && G) frame(); if (r !== region && FIELDS[field][1] && field !== 'radar') loadGrid(); else if (field === 'radar' && regionOf() !== radar?.where) loadRadar(); });
   $('mFull').onclick = () => { card.classList.toggle('full'); document.body.classList.toggle('noscroll', card.classList.contains('full')); setTimeout(() => map.resize(), 60); };
   $('mPlay').onclick = () => timer ? stop() : play();
   $('mT').oninput = e => { stop(); ti = +e.target.value; frame(); };
@@ -74,7 +75,55 @@ function controls() {
   chips('mField', Object.entries(FIELDS).map(([k, v]) => [v[0], k]), v => v === field, v => setField(v));
   chips('mTog', [['Isobaren', 'iso'], ['Windstromen', 'flow'], ['Waarden', 'vals'], ['Fronten', 'fronts']], v => !!on[v], v => { on[v] = on[v] ? 0 : 1; localStorage.setItem('weer:toggles', JSON.stringify(on)); controls(); if (v === 'fronts') fronts(); else frame(); });
   $('mLegend').innerHTML = legendHtml(FIELDS[field][1]) + (field === 'rain' ? '<div class="lg sn">' + SCALES.snow.stops.map(([, c]) => '<i style="background:' + c + '"></i>').join('') + '</div><div class="ax"><span>sneeuw: licht</span><span>zwaar</span></div>' : '');
+  rainGraph();
   $('mExpl').innerHTML = '<b>' + FIELDS[field][0] + '</b>. ' + EXPL[field] + (on.iso ? ' <b>H</b> is hogedruk (rustig), <b>L</b> lagedruk (wind en regen); lijnen dicht op elkaar betekent veel wind.' : '');
+}
+
+// ---------- regengrafiek komende 2 uur (KNMI-radarverwachting voor de gekozen plek) ----------
+let NC = null;
+export function setNowcast(data, name) { NC = data?.length ? { data, name } : null; rainGraph(); }
+const word = v => v < 0.1 ? 'droog' : v < 1 ? 'lichte regen' : v < 4 ? 'matige regen' : v < 16 ? 'zware regen' : 'zeer zware regen';
+const mm1 = v => v < 0.05 ? '0' : v.toFixed(1).replace('.', ',');
+function rainGraph() {
+  const el = $('mRainG'); if (!el) return;
+  if (field !== 'radar' || !NC) { el.innerHTML = ''; return; }
+  const D = NC.data.filter(d => d.ts >= Date.now() - 6e5);
+  if (D.length < 3) { el.innerHTML = ''; return; }
+  const W = 360, H = 150, L0 = 30, R0 = 8, T = 14, B = 122, t0 = D[0].ts, t1 = D[D.length - 1].ts;
+  const mx = Math.max(...D.map(d => d.mm)), ymax = mx < 1.6 ? 2 : mx < 4 ? 5 : mx < 9 ? 10 : Math.ceil(mx / 10) * 10;
+  const X = t => L0 + (t - t0) / (t1 - t0) * (W - L0 - R0), Y = v => B - Math.min(v, ymax) / ymax * (B - T);
+  // samenvatting in woorden
+  const wet = D.filter(d => d.mm >= 0.1), tot = D.slice(1).reduce((a, d) => a + d.mm * 5 / 60, 0);
+  let sum;
+  if (!wet.length) sum = 'De komende 2 uur droog.';
+  else if (D[0].mm >= 0.1) { const end = D.find(d => d.mm < 0.1); sum = (end ? 'Nu ' + word(D[0].mm) + ', droog vanaf ongeveer ' + hm(end.ts) + '.' : 'De komende 2 uur nat.') + ' Samen ongeveer ' + mm1(tot) + ' mm.'; }
+  else sum = 'Droog tot ongeveer ' + hm(wet[0].ts) + ', dan ' + word(Math.max(...wet.map(d => d.mm))) + '. Samen ongeveer ' + mm1(tot) + ' mm.';
+  // vlak met een verticaal kleurverloop in de regenkleuren
+  const stops = [0.1, 0.5, 1, 2, 4, 8, 16, 40].filter(v => v <= ymax * 1.01).map(v => { const c = rainRGBA(v); return `<stop offset="${(1 - Math.min(v, ymax) / ymax).toFixed(3)}" stop-color="rgb(${c[0]},${c[1]},${c[2]})"/>`; }).reverse().join('');
+  const pts = D.map(d => X(d.ts).toFixed(1) + ',' + Y(d.mm).toFixed(1));
+  const ticks = []; for (let t = Math.ceil(t0 / 18e5) * 18e5; t <= t1; t += 18e5) ticks.push(t);
+  const grid = [0, ymax / 2, ymax].map(v => `<line x1="${L0}" x2="${W - R0}" y1="${Y(v)}" y2="${Y(v)}" class="gl"/><text x="${L0 - 5}" y="${Y(v) + 4}" text-anchor="end">${mm1(v)}</text>`).join('');
+  const cur = radar?.frames?.[ti]?.ts, mark = cur >= t0 && cur <= t1 ? `<line x1="${X(cur)}" x2="${X(cur)}" y1="${T - 4}" y2="${B}" class="cur"/>` : '';
+  el.innerHTML = `<h3 class="rgh">Regen in ${esc(NC.name)}, komende 2 uur</h3><p class="tag" style="margin:2px 0 4px">${sum}</p>
+   <div class="rgw"><svg viewBox="0 0 ${W} ${H}" class="rg" role="img" aria-label="Verwachte regen in mm per uur, komende 2 uur. ${esc(sum)}">
+    <defs><linearGradient id="rgf" x1="0" y1="${T}" x2="0" y2="${B}" gradientUnits="userSpaceOnUse">${stops}</linearGradient></defs>
+    ${grid}<text x="${L0 - 5}" y="${T - 4}" text-anchor="end">mm/u</text>
+    <polygon points="${X(t0)},${B} ${pts.join(' ')} ${X(t1)},${B}" fill="url(#rgf)" opacity=".9"/>
+    <polyline points="${pts.join(' ')}" class="ln"/>
+    ${ticks.map(t => `<text x="${X(t)}" y="${H - 10}" text-anchor="middle">${hm(t)}</text>`).join('')}
+    ${mark}<line class="hv" y1="${T}" y2="${B}" visibility="hidden"/><rect x="${L0}" y="0" width="${W - L0 - R0}" height="${B}" fill="transparent" class="hit"/>
+   </svg><div class="tip" hidden></div></div>
+   <details class="more"><summary>Als tabel</summary><table class="tbl"><tr><th>Tijd</th><th>mm per uur</th><th></th></tr>${D.filter((d, k) => k % 2 === 0).map(d => `<tr><td>${hm(d.ts)}</td><td>${mm1(d.mm)}</td><td>${word(d.mm)}</td></tr>`).join('')}</table></details>`;
+  const svg = el.querySelector('svg'), tip = el.querySelector('.tip'), hv = el.querySelector('.hv');
+  const show = ev => {
+    const r = svg.getBoundingClientRect(), x = (ev.clientX - r.left) / r.width * W;
+    const d = D.reduce((a, b) => Math.abs(X(b.ts) - x) < Math.abs(X(a.ts) - x) ? b : a);
+    hv.setAttribute('x1', X(d.ts)); hv.setAttribute('x2', X(d.ts)); hv.setAttribute('visibility', 'visible');
+    tip.hidden = false; tip.innerHTML = `<b>${hm(d.ts)}</b> ${mm1(d.mm)} mm/u · ${word(d.mm)}`;
+    tip.style.left = Math.min(r.width - 150, Math.max(0, X(d.ts) / W * r.width - 70)) + 'px';
+  };
+  svg.addEventListener('pointermove', show); svg.addEventListener('pointerdown', show);
+  svg.addEventListener('pointerleave', () => { tip.hidden = true; hv.setAttribute('visibility', 'hidden'); });
 }
 
 function msg(t) { $('mMsg').hidden = !t; $('mMsg').textContent = t || ''; }
@@ -83,8 +132,10 @@ async function setField(f) {
   stop(); field = f; localStorage.setItem('weer:field', f); controls(); pick && info();
   clearLayers();
   if (f === 'sat' || f === 'light') {
-    addTiles(f === 'sat' ? 'mtg_fd:rgb_geocolour' : 'mtg_fd:li_afa', f === 'sat' ? 0.85 : 1);
-    times = [Date.now()]; ti = 0; timeline(); frame();
+    const layer = f === 'sat' ? 'mtg_fd:rgb_geocolour' : 'mtg_fd:li_afa', t = await eumTime(layer);
+    if (field !== f) return;
+    addTiles(layer + (t ? '&time=' + t : ''), f === 'sat' ? 0.78 : 1);
+    times = [t ? Date.parse(t) : Date.now()]; ti = 0; timeline(); frame();
     if (!G) loadGrid(true); // isobaren en windstromen blijven beschikbaar
     return;
   }
@@ -94,32 +145,42 @@ async function setField(f) {
 
 async function loadGrid(quiet) {
   region = wantRegion();
-  if (!quiet) msg('Modelgegevens laden…');
-  try { G = await grid(region); msg(G.error ? 'Geen nieuwe modelgegevens (' + G.error + '), je ziet die van ' + hm(G.at) + '.' : ''); }
-  catch (e) { msg('Modelgegevens niet beschikbaar: ' + e.message); G = null; return; }
+  // Radar, satelliet en bliksem hebben het model niet nodig: dan geen melding over de kaart heen
+  const needs = () => FIELDS[field][1] && field !== 'radar';
+  if (!quiet && needs()) msg('Modelgegevens laden…');
+  try { G = await grid(region); if (needs()) msg(G.error ? 'Geen nieuwe modelgegevens (' + G.error + '), je ziet die van ' + hm(G.at) + '.' : ''); }
+  catch (e) { if (needs()) msg('Modelgegevens niet beschikbaar: ' + e.message); G = null; return; }
   if (FIELDS[field][1] && field !== 'radar') { times = G.time.filter(t => t >= Date.now() - 36e5); const k = nearestT(G, Date.now()); ti = Math.max(0, times.indexOf(G.time[k])); timeline(); }
   frame();
 }
 
+// Modellagen doorschijnend, zodat kust, wegen en plaatsen zichtbaar blijven
+const FIELD_OP = { rain: .62, wind: .5, gust: .5, temp: .5, cloud: .8, thunder: .6, vis: .75 };
+let knmiDown = 0; // tijdstip waarop KNMI weigerde (limiet); dan 15 minuten de reserve gebruiken
+async function rainviewer(where) {
+  const j = await (await fetch('https://api.rainviewer.com/public/weather-maps.json')).json();
+  return { where, frames: j.radar.past.map(p => ({ ts: p.time * 1000, kind: 'meting', tiles: j.host + p.path + '/256/{z}/{x}/{y}/2/1_1.png' })), src: 'RainViewer' };
+}
 async function loadRadar() {
   const where = regionOf();
   msg('Radarbeelden laden…');
   try {
-    if (where === 'nl' || map.getZoom() >= 6) {
-      const r = await radarTimes();
-      radar = { where, frames: r.frames.map(f => ({ ...f, url: frameUrl(f, RADAR_BBOX, 900) })), bbox: RADAR_BBOX, src: 'KNMI' };
-    } else {
-      const j = await (await fetch('https://api.rainviewer.com/public/weather-maps.json')).json();
-      radar = { where, frames: j.radar.past.map(p => ({ ts: p.time * 1000, kind: 'meting', tiles: j.host + p.path + '/256/{z}/{x}/{y}/2/1_1.png' })), src: 'RainViewer' };
-    }
+    if ((where === 'nl' || map.getZoom() >= 6) && Date.now() - knmiDown > 15 * 60e3) {
+      try {
+        const r = await radarTimes();
+        if (!r.frames.length) throw new Error('geen beelden');
+        radar = { where, frames: r.frames.map(f => ({ ...f, url: frameUrl(f, RADAR_BBOX, 900) })), bbox: RADAR_BBOX, src: 'KNMI' };
+      } catch { knmiDown = Date.now(); radar = await rainviewer(where); radar.note = 'KNMI-radar even niet bereikbaar, reserve: RainViewer (zonder verwachting).'; }
+    } else radar = await rainviewer(where);
   } catch (e) { msg('Radar niet bereikbaar: ' + e.message); return; }
   times = radar.frames.map(f => f.ts);
   ti = Math.max(0, radar.frames.findLastIndex(f => f.kind === 'meting'));
-  timeline(); msg('');
+  timeline(); msg(radar.note || '');
   frame();
   if (!G) loadGrid(true);
   // alvast vooruit laden, netjes binnen 1 aanvraag per seconde
-  if (radar.src === 'KNMI') for (const f of radar.frames) throttled(() => new Promise(ok => { const im = new Image(); im.onload = im.onerror = ok; im.src = f.url; }));
+  // alvast vooruit laden en inkleuren (de wachtrij houdt 1 aanvraag per seconde aan); eerst rond 'nu'
+  if (radar.src === 'KNMI') { const order = radar.frames.map((f, k) => [Math.abs(k - ti), f]).sort((a, b) => a[0] - b[0]); for (const [, f] of order) recolor(f.url).catch(() => {}); }
 }
 
 function timeline() {
@@ -128,7 +189,7 @@ function timeline() {
 function label() {
   const t = times[ti]; if (t == null) return '';
   if (field === 'radar' && radar) { const f = radar.frames[ti]; return hm(t) + (f.kind === 'verwachting' ? ' verw.' : ''); }
-  if (field === 'sat' || field === 'light') return 'nu';
+  if (field === 'sat' || field === 'light') return hm(t);
   return when(t).replace(/^vandaag /, '');
 }
 function play() {
@@ -139,30 +200,39 @@ function play() {
 function stop() { clearInterval(timer); timer = null; $('mPlay') && ($('mPlay').textContent = 'Afspelen'); }
 
 // ---------- lagen ----------
-const before = () => firstLabel(map);
+const before = () => weatherBefore(map);
 function clearLayers() {
   for (const id of ['fA', 'fB', 'tiles', 'rv']) { if (map.getLayer(id)) map.removeLayer(id); if (map.getSource(id)) map.removeSource(id); }
   imgState = { cur: null };
 }
+// Laatste beeldtijd opvragen en vastzetten: anders komen tegels soms van verschillende beelden (naden)
+async function eumTime(layer) {
+  const [ns, name] = layer.split(':');
+  try {
+    const x = await (await fetch(`https://view.eumetsat.int/geoserver/${ns}/${name}/ows?service=WMS&version=1.3.0&request=GetCapabilities`)).text();
+    return x.match(/<Dimension name="time" default="([^"]+)"/)?.[1] || null;
+  } catch { return null; }
+}
 function addTiles(layer, op) {
-  map.addSource('tiles', { type: 'raster', tiles: [EUM + layer], tileSize: 256, attribution: 'EUMETSAT' });
-  map.addLayer({ id: 'tiles', type: 'raster', source: 'tiles', paint: { 'raster-opacity': op } }, before());
+  // Satelliet meet per ±2 km: niet verder ophalen dan zoom 7 en vloeiend vergroten (geen blokjes of naden)
+  map.addSource('tiles', { type: 'raster', tiles: [EUM + layer], tileSize: 256, maxzoom: 7, attribution: 'EUMETSAT' });
+  map.addLayer({ id: 'tiles', type: 'raster', source: 'tiles', paint: { 'raster-opacity': op, 'raster-resampling': 'linear', 'raster-fade-duration': 0 } }, before());
 }
 // Twee beeldlagen die in elkaar overvloeien: zo verspringt de animatie niet.
 let imgState = { cur: null };
-function showImage(url, coords) {
+function showImage(url, coords, op = .85) {
   const fade = { duration: timer ? 260 : 0, delay: 0 };
   if (!map.getSource('fA')) {
     for (const id of ['fA', 'fB']) {
       map.addSource(id, { type: 'image', url, coordinates: coords });
-      map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-opacity': id === 'fA' ? 0.85 : 0, 'raster-opacity-transition': fade, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, before());
+      map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-opacity': id === 'fA' ? op : 0, 'raster-opacity-transition': fade, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, before());
     }
     imgState.cur = 'fA'; return;
   }
   const nxt = imgState.cur === 'fA' ? 'fB' : 'fA';
   map.getSource(nxt).updateImage({ url, coordinates: coords });
   map.setPaintProperty(nxt, 'raster-opacity-transition', fade); map.setPaintProperty(imgState.cur, 'raster-opacity-transition', fade);
-  map.setPaintProperty(nxt, 'raster-opacity', 0.85); map.setPaintProperty(imgState.cur, 'raster-opacity', 0);
+  map.setPaintProperty(nxt, 'raster-opacity', op); map.setPaintProperty(imgState.cur, 'raster-opacity', 0);
   imgState.cur = nxt;
 }
 const corners = ([w, s, e, n]) => [[w, n], [e, n], [e, s], [w, s]];
@@ -170,8 +240,15 @@ const corners = ([w, s, e, n]) => [[w, n], [e, n], [e, s], [w, s]];
 // Modelveld als plaatje in Mercator (anders klopt de breedtegraad niet over Europa)
 const work = document.createElement('canvas');
 function fieldImage(key, t) {
-  const g = G, [w, s, e, n] = [g.lons[0], g.lats[0], g.lons[g.nx - 1], g.lats[g.ny - 1]];
-  const W = region === 'eu' ? 520 : 420, my = l => Math.log(Math.tan((90 + l) * Math.PI / 360)), y0 = my(s), y1 = my(n), H = Math.round(W * (y1 - y0) / ((e - w) * Math.PI / 180));
+  // Alleen het zichtbare stuk, op schermresolutie: zo blijft het scherp, ook ingezoomd.
+  const g = G, gw = g.lons[0], gs = g.lats[0], ge = g.lons[g.nx - 1], gn = g.lats[g.ny - 1];
+  const b = map.getBounds(), pad = 0.15;
+  const bw = b.getWest(), be = b.getEast(), bs = b.getSouth(), bn = b.getNorth(), dx = (be - bw) * pad, dy = (bn - bs) * pad;
+  const w = Math.max(gw, bw - dx), e = Math.min(ge, be + dx), s = Math.max(gs, bs - dy), n = Math.min(gn, bn + dy);
+  if (!(e > w && n > s)) return null;
+  const my = l => Math.log(Math.tan((90 + l) * Math.PI / 360)), y0 = my(s), y1 = my(n);
+  const cw = map.getContainer().clientWidth * (1 + 2 * pad) * (e - w) / (be - bw + 2 * dx);
+  const W = Math.round(Math.min(900, Math.max(200, cw * Math.min(1.5, devicePixelRatio || 1)))), H = Math.max(2, Math.round(W * (y1 - y0) / ((e - w) * Math.PI / 180)));
   work.width = W; work.height = H; const cx = work.getContext('2d'), im = cx.createImageData(W, H);
   const sc = SCALES[FIELDS[field][1]], cache = new Map();
   const col = c => { if (!cache.has(c)) cache.set(c, css2rgba(c)); return cache.get(c); };
@@ -180,7 +257,7 @@ function fieldImage(key, t) {
     for (let px = 0; px < W; px++) {
       const lon = w + (px + .5) / W * (e - w);
       let c = null;
-      if (field === 'rain') { const pr = sample(g, 'pr', t, lon, lat), sn = sample(g, 'snow', t, lon, lat); c = sn > 0.05 && sn * 7 >= pr * .5 ? classColor(SCALES.snow.stops, sn) : classColor(sc.stops, pr); }
+      if (field === 'rain') { const pr = sample(g, 'pr', t, lon, lat), sn = sample(g, 'snow', t, lon, lat); if (sn > 0.05 && sn * 7 >= pr * .5) c = classColor(SCALES.snow.stops, sn); else { const v = rainRGBA(pr); if (v[3]) im.data.set(v, (py * W + px) * 4); } }
       else if (field === 'thunder') { const cape = sample(g, 'cape', t, lon, lat), pr = sample(g, 'pr', t, lon, lat); const lvl = pr < 0.2 ? 0 : cape >= 2500 ? 5 : cape >= 1500 ? 4 : cape >= 800 ? 3 : cape >= 300 ? 2 : cape >= 100 ? 1 : 0; c = classColor(sc.stops, lvl); }
       else c = classColor(sc.stops, sample(g, { wind: 'ws', gust: 'wg', temp: 'temp', cloud: 'cloud', vis: 'vis' }[field], t, lon, lat));
       if (c) im.data.set(col(c), (py * W + px) * 4);
@@ -196,14 +273,19 @@ function frame() {
   const ts = times[ti] ?? Date.now();
   if (field === 'radar' && radar) {
     const f = radar.frames[ti];
-    if (radar.src === 'KNMI') showImage(f.url, corners(radar.bbox));
+    if (radar.src === 'KNMI') {
+      const want = ti;
+      recolor(f.url).then(u => { if (field === 'radar' && ti === want) showImage(u, corners(radar.bbox), 1); })
+        .catch(() => { if (field === 'radar' && radar?.src === 'KNMI' && ti === want) { knmiDown = Date.now(); loadRadar(); } }); // KNMI weigert: over op de reserve
+    }
     else {
       if (map.getLayer('rv')) { map.removeLayer('rv'); map.removeSource('rv'); }
       map.addSource('rv', { type: 'raster', tiles: [f.tiles], tileSize: 256, maxzoom: 7, attribution: 'RainViewer' });
       map.addLayer({ id: 'rv', type: 'raster', source: 'rv', paint: { 'raster-opacity': .85, 'raster-fade-duration': 0 } }, before());
     }
-  } else if (G && FIELDS[field][1]) { const im = fieldImage(FIELDS[field][1], nearestT(G, ts)); showImage(im.url, im.coords); }
+  } else if (G && FIELDS[field][1]) { const im = fieldImage(FIELDS[field][1], nearestT(G, ts)); if (im) showImage(im.url, im.coords, FIELD_OP[field] ?? .6); }
   overlays(ts);
+  if (field === 'radar') { const c = $('mRainG')?.querySelector('.cur'); const cur = radar?.frames?.[ti]?.ts; if (c || cur) rainGraph(); }
   if (pick) info();
 }
 
@@ -227,9 +309,10 @@ function valuePoints(t) {
   const ts = times[ti] ?? Date.now();
   return { type: 'FeatureCollection', features: G ? CITIES.map(([n, lo, la, prio]) => {
     const v = k => sample(G, k, t, lo, la); if (isNaN(v('temp'))) return null;
-    const txt = { rain: v('pr') >= 0.1 ? nl1(v('pr')) + ' mm' : 'droog', radar: r0(v('temp')) + '°', wind: DIR[dirI(v('wd'))] + ' ' + bft(v('ws')), gust: r0(v('wg')) + ' km/u', temp: r0(v('temp')) + '°',
-      cloud: r0(v('cloud')) + '%', thunder: v('cape') >= 100 && v('pr') >= .2 ? 'kans' : '–', vis: v('vis') < 10000 ? nl1(v('vis') / 1000) + ' km' : '10+ km', sat: r0(v('temp')) + '°', light: r0(v('temp')) + '°' }[field];
-    return { type: 'Feature', properties: { txt, prio }, geometry: { type: 'Point', coordinates: [lo, la] } };
+    const txt = { rain: v('pr') >= 0.1 ? nl1(v('pr')) + ' mm' : '', radar: r0(v('temp')) + '°', wind: DIR[dirI(v('wd'))] + ' ' + bft(v('ws')), gust: r0(v('wg')) + ' km/u', temp: r0(v('temp')) + '°',
+      cloud: r0(v('cloud')) + '%', thunder: v('cape') >= 100 && v('pr') >= .2 ? 'kans' : '', vis: v('vis') < 10000 ? nl1(v('vis') / 1000) + ' km' : '10+ km', sat: r0(v('temp')) + '°', light: r0(v('temp')) + '°' }[field];
+    // alleen tonen waar iets te melden is (geen 'droog' over de hele kaart)
+    return txt ? { type: 'Feature', properties: { txt, prio }, geometry: { type: 'Point', coordinates: [lo, la] } } : null;
   }).filter(Boolean) : [] };
 }
 

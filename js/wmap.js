@@ -50,6 +50,17 @@ export async function style() {
   return st;
 }
 export const firstLabel = map => map.getStyle().layers.find(l => l.type === 'symbol')?.id;
+// Weerlagen gaan ónder wegen, grenzen en plaatsnamen, met een dunne kustlijn erboven:
+// zo blijft de kaart leesbaar onder regen en wolken.
+export function weatherBefore(map) {
+  if (!map.getLayer('wx-coast')) {
+    const first = map.getStyle().layers.find(l => /^(tunnel_|road_|bridge_|boundary)/.test(l.id))?.id || firstLabel(map);
+    const dark = isDark();
+    map.addLayer({ id: 'wx-coast', type: 'line', source: 'openmaptiles', 'source-layer': 'water', filter: ['!=', ['get', 'class'], 'swimming_pool'],
+      paint: { 'line-color': dark ? 'rgba(190,230,240,.55)' : 'rgba(20,70,110,.5)', 'line-width': ['interpolate', ['linear'], ['zoom'], 4, .5, 9, 1.1, 12, 1.4] } }, first);
+  }
+  return 'wx-coast';
+}
 
 export async function createMap(el, opt) {
   const ml = await loadLib();
@@ -66,9 +77,21 @@ export async function createMap(el, opt) {
 export async function restyle(map, readd) { map.setStyle(await style(), { diff: false }); map.once('style.load', readd); }
 
 // ---------- kleurschalen in duidelijke klassen ----------
+const RAIN = [[0.1, [120, 190, 255, .62]], [0.3, [70, 150, 245, .8]], [1, [30, 105, 230, .9]], [2, [20, 70, 190, .9]], [4, [250, 205, 45, .93]], [8, [245, 135, 25, .95]], [16, [220, 40, 45, .95]], [40, [145, 25, 160, .95]]];
+const L = Math.log;
+// mm per uur → [r, g, b, a 0-255], vloeiend op een logschaal
+export function rainRGBA(mm) {
+  if (!(mm >= 0.08)) return [0, 0, 0, 0];
+  if (mm <= RAIN[0][0]) { const c = RAIN[0][1]; return [c[0], c[1], c[2], Math.round(c[3] * 255 * (mm - 0.08) / 0.02)]; }
+  for (let k = 0; k < RAIN.length - 1; k++) {
+    const [v0, a] = RAIN[k], [v1, b] = RAIN[k + 1];
+    if (mm <= v1) { const f = (L(mm) - L(v0)) / (L(v1) - L(v0)); return [0, 1, 2, 3].map(i => i < 3 ? Math.round(a[i] + f * (b[i] - a[i])) : Math.round((a[3] + f * (b[3] - a[3])) * 255)); }
+  }
+  const c = RAIN[RAIN.length - 1][1]; return [c[0], c[1], c[2], Math.round(c[3] * 255)];
+}
 export const SCALES = {
-  // Zelfde kleuren als de KNMI-radar (stijl precip-smooth-white-to-purple), zodat radar en model te vergelijken zijn
-  rain: { unit: 'mm per uur', stops: [[0.1, '#cdeeff'], [0.2, '#a4e1ff'], [0.5, '#2579f2'], [1, '#10bb88'], [2, '#8acc3a'], [5, '#f8830b'], [10, '#e3340f'], [20, '#b10256'], [40, '#8d01da']], labels: [[0, '0,1'], [2, '0,5'], [4, '2'], [6, '10'], [8, '40']] },
+  // Vloeiende regenschaal (log): lichtblauw → donkerblauw → geel → oranje → rood → paars. Gebruikt voor radar én model.
+  rain: { unit: 'mm per uur', smooth: true, stops: RAIN.map(([v, c]) => [v, 'rgba(' + c.join(',') + ')']), labels: [[0.1, '0,1'], [1, '1'], [4, '4'], [16, '16'], [40, '40']] },
   snow: { stops: [[0.05, '#f3c9f3'], [0.3, '#d98ad9'], [1, '#b04fc0'], [3, '#7a1f8f']] },
   wind: { unit: 'km/u (Beaufort-grenzen)', stops: [[0, 'rgba(230,245,243,.15)'], [12, '#bfe8d0'], [20, '#86d0a0'], [29, '#46ad64'], [39, '#f2d33a'], [50, '#f39c34'], [62, '#e0552f'], [75, '#c4213b'], [89, '#8b1fa2'], [103, '#4b0f6b']], labels: ['3 Bft', '5', '7', '9', '11'] },
   gust: { unit: 'km/u', stops: [[0, 'rgba(230,245,243,.15)'], [30, '#bfe8d0'], [40, '#86d0a0'], [50, '#f2d33a'], [62, '#f39c34'], [75, '#e0552f'], [90, '#c4213b'], [100, '#8b1fa2'], [120, '#4b0f6b']], labels: ['30', '60', '90', '120 km/u'] },
@@ -82,10 +105,15 @@ export const css2rgba = c => { const p = parse(c); return p ? [p[0], p[1], p[2],
 export function classColor(stops, v) { let c = null; for (const [t, col] of stops) if (v >= t) c = col; return c; }
 export function legendHtml(key) {
   const s = SCALES[key]; if (!s) return '';
-  const n = s.stops.length, L = s.labels || [];
+  if (s.smooth) { // vloeiende balk op logschaal
+    const lo = L(s.stops[0][0]), hi = L(s.stops[s.stops.length - 1][0]), pos = v => ((L(v) - lo) / (hi - lo) * 100).toFixed(1);
+    return '<div class="lgu">' + s.unit + '</div><div class="lg" style="background:linear-gradient(90deg,' + s.stops.map(([v, c]) => c + ' ' + pos(v) + '%').join(',') + ')"></div>'
+      + '<div class="ax abs">' + s.labels.map(([v, t], i) => '<span style="left:' + pos(v) + '%' + (i === s.labels.length - 1 ? ';transform:translateX(-100%)' : '') + '">' + t + '</span>').join('') + '</div>';
+  }
+  const n = s.stops.length, LB = s.labels || [];
   // Labels als [klasse, tekst] staan precies onder het begin van die klasse
-  const ax = Array.isArray(L[0])
-    ? '<div class="ax abs">' + L.map(([i, t]) => '<span style="left:' + (i / n * 100).toFixed(1) + '%">' + t + '</span>').join('') + '</div>'
-    : '<div class="ax">' + L.map(l => '<span>' + l + '</span>').join('') + '</div>';
+  const ax = Array.isArray(LB[0])
+    ? '<div class="ax abs">' + LB.map(([i, t]) => '<span style="left:' + (i / n * 100).toFixed(1) + '%">' + t + '</span>').join('') + '</div>'
+    : '<div class="ax">' + LB.map(l => '<span>' + l + '</span>').join('') + '</div>';
   return (s.unit ? '<div class="lgu">' + s.unit + '</div>' : '') + '<div class="lg">' + s.stops.map(([, c]) => '<i style="background:' + c + '"></i>').join('') + '</div>' + ax;
 }
