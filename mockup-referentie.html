@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Weerapp Alkmaar – preview</title>
+<meta name="claude:search" content="Klikbare preview van een weerapp met verzonnen voorbeeldcijfers: weerpraatje, kaart van Europa en Nederland met regen, luchtdruk, fronten, wind en wolken, en vooruitkijken van 1 uur tot 14 dagen. Matglazen kaarten in aquablauw.">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@700&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg1:#EEFBF9;--bg2:#C6EEEA;--bg3:#86D3CD;--ink:#0A2B2B;--mute:#33585A;--glass:rgba(255,255,255,.52);--edge:rgba(255,255,255,.82);--hi:rgba(255,255,255,.95);--shadow:0 12px 36px rgba(8,74,74,.16);--btn:#0E6F6B;--btnink:#fff;--sea:#bfe3ee;--land:#f3f7ee;--coast:#6d8f88;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg1:#031A1A;--bg2:#06302E;--bg3:#0B4A47;--ink:#E8FBF9;--mute:#A8D1CD;--glass:rgba(255,255,255,.075);--edge:rgba(255,255,255,.2);--hi:rgba(255,255,255,.3);--shadow:0 14px 44px rgba(0,0,0,.38);--btn:#86D3CD;--btnink:#032827;--sea:#0b2a36;--land:#1d3b33;--coast:#6fa69b;color-scheme:dark}}
+:root[data-theme=dark]{--bg1:#031A1A;--bg2:#06302E;--bg3:#0B4A47;--ink:#E8FBF9;--mute:#A8D1CD;--glass:rgba(255,255,255,.075);--edge:rgba(255,255,255,.2);--hi:rgba(255,255,255,.3);--shadow:0 14px 44px rgba(0,0,0,.38);--btn:#86D3CD;--btnink:#032827;--sea:#0b2a36;--land:#1d3b33;--coast:#6fa69b;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;min-height:100vh;color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;background:linear-gradient(165deg,var(--bg1),var(--bg2) 50%,var(--bg3)) fixed var(--bg2)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+main{max-width:640px;margin:0 auto;padding:20px 14px 40px;display:flex;flex-direction:column;gap:14px}
+h1,h2{font-family:'Bricolage Grotesque',Figtree,sans-serif;line-height:1.08;margin:0}
+h1{font-size:30px}h2{font-size:21px}
+.card{background:var(--glass);-webkit-backdrop-filter:blur(24px) saturate(170%);backdrop-filter:blur(24px) saturate(170%);border:1px solid var(--edge);border-radius:28px;box-shadow:var(--shadow),inset 0 1px 0 var(--hi);padding:16px}
+.tag{font-size:13px;color:var(--mute);margin:4px 0 0}
+button{font:600 14px Figtree,system-ui,sans-serif;color:var(--ink);background:var(--glass);border:1px solid var(--edge);border-radius:99px;padding:9px 14px;cursor:pointer;white-space:nowrap}
+button[aria-pressed=true]{background:var(--btn);color:var(--btnink);border-color:var(--btn)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--btn);outline-offset:2px}
+.row{display:flex;gap:8px;overflow-x:auto;padding:2px}.row button{flex:none}
+#hor{position:sticky;top:0;z-index:2;padding:8px 2px}
+#hor button{background:var(--bg1)}#hor button[aria-pressed=true]{background:var(--btn)}
+canvas{width:100%;display:block;border-radius:18px;margin:10px 0}
+.time{display:flex;gap:10px;align-items:center}.time input{flex:1;accent-color:var(--btn)}
+.legend{font-size:13.5px;color:var(--mute);margin:10px 0 0}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tiles .card{padding:12px 14px;border-radius:20px}.tiles b{display:block;font-size:26px;font-family:'Bricolage Grotesque',sans-serif}
+.bars{display:flex;align-items:flex-end;gap:3px;height:96px;margin-top:10px}
+.bars i{flex:1;background:var(--btn);border-radius:4px 4px 0 0;min-height:2px}
+.ax{display:flex;justify-content:space-between;font-size:12.5px;color:var(--mute)}
+.day{display:grid;grid-template-columns:64px 1fr auto;gap:8px;padding:8px 0;border-top:1px solid var(--edge);font-size:14.5px}
+
+.seg{margin-top:10px}
+.mapbox{position:relative;margin:10px 0 6px;border-radius:18px;overflow:hidden;height:460px;touch-action:none;cursor:grab}
+.mapbox.big{height:78vh}
+.mapbox canvas{position:absolute;inset:0;width:100%;height:100%;margin:0;border-radius:0}
+.zoom{position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:6px}
+.zoom button{width:40px;height:40px;padding:0;font-size:20px;background:var(--bg1)}
+.scale{height:10px;border-radius:6px;margin-top:8px}
+#info{margin:10px 0 0;font-size:14.5px}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0 14px}.kv div{display:flex;justify-content:space-between;gap:6px;border-top:1px solid var(--edge);padding:4px 0}
+.warn{border-left:6px solid var(--w)}
+svg.mg{width:100%;height:auto;display:block;margin-top:6px}svg.mg text{fill:var(--mute);font-size:11px}
+</style></head><body>
+<main>
+<header><h1>Weer Alkmaar</h1><p class="tag">Preview met verzonnen voorbeeldcijfers. Dit is niet het echte weer.</p>
+<div class="row seg" id="theme" aria-label="Kleurstand"></div></header>
+<section class="card" aria-live="polite"><h2 id="head"></h2><p id="talk" style="margin:8px 0 0"></p></section>
+<section class="card warn" id="warn"></section>
+<nav class="row" id="hor" aria-label="Vooruitkijken"></nav>
+<div class="tiles" id="tiles"></div>
+<section class="card">
+ <div class="row" id="view"></div>
+ <div class="row seg" id="field" aria-label="Kaartlaag"></div>
+ <div class="mapbox" id="box"><canvas id="map" role="img" aria-label="Weerkaart met voorbeeldgegevens"></canvas><canvas id="flow" aria-hidden="true"></canvas>
+  <div class="zoom"><button id="zi" aria-label="Inzoomen">+</button><button id="zo" aria-label="Uitzoomen">−</button><button id="big" aria-label="Kaart groter of kleiner">⤢</button></div></div>
+ <div class="scale" id="scale"></div><div class="ax" id="sl"></div>
+ <div class="time" style="margin-top:8px"><button id="play">Afspelen</button><input id="t" type="range" min="0" step="1" aria-label="Tijdstip"><span id="tl" style="width:74px;text-align:right;font-weight:700"></span></div>
+ <div class="row seg" id="layers"></div>
+ <div id="info"></div>
+ <p class="legend" id="explain"></p>
+ <p class="legend" id="geo"></p>
+</section>
+<section class="card"><h2 id="ct"></h2><div id="mg"></div></section>
+<section class="card"><h2 style="margin-bottom:8px">Nu in Alkmaar</h2><div class="kv" id="all"></div></section>
+<section class="card"><h2 style="margin-bottom:8px">Lucht en pollen</h2>
+<div class="kv"><div><span>Luchtkwaliteit</span><b>goed</b></div><div><span>Fijnstof PM2,5</span><b>7 µg/m³</b></div><div><span>Fijnstof PM10</span><b>14 µg/m³</b></div><div><span>Stikstofdioxide</span><b>18 µg/m³</b></div><div><span>Ozon</span><b>42 µg/m³</b></div><div><span>Graspollen</span><b>geen (winter)</b></div><div><span>Berkenpollen</span><b>geen (winter)</b></div></div></section>
+<section class="card"><h2 style="margin-bottom:8px">Zee bij Egmond</h2>
+<div class="kv"><div><span>Watertemperatuur</span><b>9 °C</b></div><div><span>Golfhoogte</span><b>1,6 m</b></div><div><span>Golven uit</span><b>ZW</b></div><div><span>Hoogwater</span><b>14:55</b></div><div><span>Laagwater</span><b>21:10</b></div></div>
+<svg class="mg" viewBox="0 0 340 80" role="img" aria-label="Voorbeeld van het getij over 24 uur"><polyline fill="none" stroke="var(--btn)" stroke-width="2.5" points="8.0,40.0 10.7,37.1 13.4,34.2 16.1,31.3 18.8,28.6 21.5,26.0 24.2,23.5 26.9,21.3 29.6,19.2 32.3,17.3 35.0,15.8 37.7,14.4 40.4,13.4 43.1,12.6 45.8,12.2 48.5,12.0 51.2,12.2 53.9,12.6 56.6,13.4 59.3,14.4 62.0,15.8 64.7,17.3 67.4,19.2 70.1,21.3 72.8,23.5 75.5,26.0 78.2,28.6 80.9,31.3 83.6,34.2 86.3,37.1 89.0,40.0 91.7,42.9 94.4,45.8 97.1,48.7 99.8,51.4 102.5,54.0 105.2,56.5 107.9,58.7 110.6,60.8 113.3,62.7 116.0,64.2 118.7,65.6 121.4,66.6 124.1,67.4 126.8,67.8 129.5,68.0 132.2,67.8 134.9,67.4 137.6,66.6 140.3,65.6 143.0,64.2 145.7,62.7 148.4,60.8 151.1,58.7 153.8,56.5 156.5,54.0 159.2,51.4 161.9,48.7 164.6,45.8 167.3,42.9 170.0,40.0 172.7,37.1 175.4,34.2 178.1,31.3 180.8,28.6 183.5,26.0 186.2,23.5 188.9,21.3 191.6,19.2 194.3,17.3 197.0,15.8 199.7,14.4 202.4,13.4 205.1,12.6 207.8,12.2 210.5,12.0 213.2,12.2 215.9,12.6 218.6,13.4 221.3,14.4 224.0,15.8 226.7,17.3 229.4,19.2 232.1,21.3 234.8,23.5 237.5,26.0 240.2,28.6 242.9,31.3 245.6,34.2 248.3,37.1 251.0,40.0 253.7,42.9 256.4,45.8 259.1,48.7 261.8,51.4 264.5,54.0 267.2,56.5 269.9,58.7 272.6,60.8 275.3,62.7 278.0,64.2 280.7,65.6 283.4,66.6 286.1,67.4 288.8,67.8 291.5,68.0 294.2,67.8 296.9,67.4 299.6,66.6 302.3,65.6 305.0,64.2 307.7,62.7 310.4,60.8 313.1,58.7 315.8,56.5 318.5,54.0 321.2,51.4 323.9,48.7 326.6,45.8 329.3,42.9 332.0,40.0"/><text x="8" y="78">12:00</text><text x="332" y="78" text-anchor="end">12:00 morgen</text></svg>
+<p class="tag">Niet bedoeld om op te varen.</p></section>
+<section class="card" id="days" hidden></section>
+</main>
+<script>
+const $=id=>document.getElementById(id), START=new Date(2026,11,12,12);
+const HOR=[['1 uur',1],['3 uur',3],['8 uur',8],['12 uur',12],['24 uur',24],['48 uur',48],['7 dagen',168],['14 dagen',336]];
+const AL=[4.748,52.632];
+let H=12,T=0,timer=null,field='rain',pick=null;
+const on={Luchtdruk:1,Fronten:1,Windstromen:1,Waarden:1};
+/* ---------- voorbeeldmodel: lagedrukgebieden trekken van west naar oost ---------- */
+const g=(x,y,cx,cy,s)=>Math.exp(-((((x-cx)*.6)**2+(y-cy)**2)/(s*s)));
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+let LT=null,LC=[];
+function lows(t){if(t===LT)return LC;const out=[];for(let k=-1;k<6;k++){const age=t+40-k*84,x=-34+age*.62;if(x>-45&&x<50)out.push({x,y:57+3*Math.sin(k*2.1),d:24+7*Math.sin(k*1.7)})}LT=t;return LC=out}
+const high=t=>({x:14+9*Math.sin(t/70),y:43+3*Math.cos(t/90),d:15});
+function P(x,y,t){const h=high(t);let p=1014+h.d*g(x,y,h.x,h.y,11);for(const l of lows(t))p-=l.d*g(x,y,l.x,l.y,9);return p}
+const fronts=l=>({cold:[[l.x,l.y],[l.x-1,l.y-4],[l.x-4,l.y-8],[l.x-9,l.y-12]],warm:[[l.x,l.y],[l.x+4,l.y-2],[l.x+7,l.y-5],[l.x+9,l.y-8]]});
+function segd(x,y,a,b){const ax=a[0]*.6,px=x*.6,dx=b[0]*.6-ax,dy=b[1]-a[1],u=clamp(((px-ax)*dx+(y-a[1])*dy)/(dx*dx+dy*dy),0,1);return Math.hypot(px-ax-u*dx,y-a[1]-u*dy)}
+function near(x,y,t){let c=9,w=9;for(const l of lows(t)){if(Math.abs(x-l.x)>18)continue;const f=fronts(l);for(let i=0;i<3;i++){c=Math.min(c,segd(x,y,f.cold[i],f.cold[i+1]));w=Math.min(w,segd(x,y,f.warm[i],f.warm[i+1]))}}return[c,w]}
+const noise=(x,y,t)=>.75+.25*Math.sin(x*3.1+y*4.3+t*.7)*Math.cos(x*5.7-y*2.9+t*.3);
+function R(x,y,t,n=near(x,y,t)){const r=Math.max(4.5*Math.exp(-((n[0]/.8)**2)),2.6*Math.exp(-((n[1]/1.7)**2)))*noise(x,y,t);return r<.15?0:r}
+const coldWave=t=>10*Math.exp(-(((t-190)/48)**2));
+const tempAt=(x,y,t)=>8.5-.75*(y-52)+.1*(x<-5?8:0)+2*Math.sin((t+6)/24*6.283)+3*g(x,y,high(t).x-4,high(t).y+9,12)-coldWave(t)*(y>47?1:.4);
+function wind(x,y,t){const gx=(P(x+.5,y,t)-P(x-.5,y,t))/.6,gy=P(x,y+.5,t)-P(x,y-.5,t),u=-gy*.87-gx*.5,v=gx*.87-gy*.5;return{u,v,kmh:Math.min(95,8+Math.hypot(gx,gy)*13)}}
+const gust=(w,r)=>w.kmh*1.45+r*4;
+function cloud(x,y,t,n=near(x,y,t)){let a=0;for(const l of lows(t))a=Math.max(a,g(x,y,l.x+2,l.y-3,7));return clamp(Math.max(a*1.2,Math.exp(-((n[0]/1.8)**2)),Math.exp(-((n[1]/3)**2)))+.18*Math.sin(x*1.7+y*2.3+t*.1)+.12,0,1)}
+const thunder=(x,y,t,n=near(x,y,t))=>clamp((R(x,y,t,n)-2.1)*38,0,90)*(n[0]<1.2?1:.2);
+function visib(x,y,t){const night=.5-.5*Math.sin((t+9)/24*6.283),f=g(x,y,high(t).x-6,high(t).y+7,9)*(.6+.4*night),r=R(x,y,t);return clamp(30-f*31-r*4,.2,30)}
+const bft=k=>[1,6,12,20,29,39,50,62,75,89,103,118].filter(v=>k>=v).length;
+const DIRS=['N','NO','O','ZO','Z','ZW','W','NW'],LANG=['noord','noordoost','oost','zuidoost','zuid','zuidwest','west','noordwest'];
+const dirI=w=>Math.round(((Math.atan2(-w.u,-w.v)*180/Math.PI+360)%360)/45)%8;
+function at(t,x=AL[0],y=AL[1]){const n=near(x,y,t),w=wind(x,y,t),r=R(x,y,t,n),temp=tempAt(x,y,t),c=cloud(x,y,t,n),snow=r>0&&temp<1.5;
+ return{r,w,temp,snow,p:P(x,y,t),cloud:c,gust:gust(w,r),thunder:thunder(x,y,t,n),vis:visib(x,y,t),
+ feel:temp<10?13.12+.6215*temp-11.37*w.kmh**.16+.3965*temp*w.kmh**.16:temp,hum:Math.round(clamp(68+28*c+(r?4:0),40,100)),chance:Math.round(clamp(r*45+c*30,0,95)),ice:temp<.8&&(r>0||c<.4)}}
+const dt=t=>new Date(+START+t*36e5);
+const when=t=>{const d=dt(t),hm=String(d.getHours()).padStart(2,'0')+':00';return H<=12?hm:d.toLocaleDateString('nl-NL',{weekday:'short',day:H>48?'numeric':undefined})+(H<=48?' '+hm:'')};
+const series=()=>{const n=Math.max(H,1),s=[];for(let t=0;t<=n;t++)s.push(at(t));return s};
+/* ---------- tekst ---------- */
+function story(s){const name=HOR.find(h=>h[1]===H)[0],now=s[0],end=s[s.length-1];
+ const wet=s.map((a,i)=>a.r>0?i:-1).filter(i=>i>=0),max=Math.max(...s.map(a=>a.r)),gm=Math.max(...s.map(a=>a.gust)),sn=s.some(a=>a.snow),th=s.some(a=>a.thunder>30),tmin=Math.min(...s.map(a=>a.temp)),tmax=Math.max(...s.map(a=>a.temp));
+ const head=sn?'Kans op sneeuw, kijk uit voor gladheid':th?'Kans op onweer':gm>=75?'Zware windstoten, pas op met fietsen':!wet.length?'Droog, de paraplu kan thuis':max>2.5?'Flinke buien, neem een regenjas mee':'Af en toe regen, neem een jas mee';
+ const clock=t=>dt(t).toLocaleDateString('nl-NL',{weekday:'long'})+' rond '+dt(t).getHours()+':00';
+ const dp=end.p-now.p;
+ let txt=(!wet.length?'De komende '+name+' blijft het droog.':(wet[0]===0?'Het regent nu.':'De eerste neerslag valt '+clock(wet[0])+'.'))
+ +' De temperatuur ligt tussen '+Math.round(tmin)+' en '+Math.round(tmax)+' graden.'
+ +' De wind komt uit het '+LANG[dirI(now.w)]+', kracht '+bft(now.w.kmh)+', met stoten tot '+Math.round(gm)+' km/u.'
+ +(dp<-3?' De luchtdruk daalt: er komt onrustiger weer aan.':dp>3?' De luchtdruk stijgt: het wordt rustiger.':' De luchtdruk verandert weinig.')
+ +(H>168?' Na een week is dit alleen een trend.':'');
+ const w=[];if(gm>=100)w.push(['oranje','zeer zware windstoten']);else if(gm>=75)w.push(['geel','windstoten']);
+ if(sn)w.push(['oranje','sneeuw']);if(s.some(a=>a.ice))w.push(['geel','gladheid']);if(th)w.push(['geel','onweer']);if(s.some(a=>a.vis<1))w.push(['geel','dichte mist']);
+ $('head').textContent=head;$('talk').textContent=txt;
+ const col=w.some(a=>a[0]==='oranje')?'oranje':w.length?'geel':'groen';
+ $('warn').style.setProperty('--w',{oranje:'#f08a1c',geel:'#e9c51d',groen:'#2f9e62'}[col]);
+ $('warn').innerHTML='<b>Code '+col+'</b> '+(w.length?'voor '+w.map(a=>a[1]).join(', '):'geen waarschuwingen')+'<div class="tag">Voorbeeld. In de echte app komt dit van het KNMI.</div>'}
+/* ---------- kaartlagen en kleuren ---------- */
+const dark=()=>{const a=document.documentElement.dataset.theme;return a?a==='dark':matchMedia('(prefers-color-scheme:dark)').matches};
+const pal=()=>dark()?{sea:'#0a2233',land:'#1b3a34',coast:'#9fd8cc',ink:'#eafffc',halo:'#06211f',iso:'rgba(234,255,252,.6)',L:'#ff7b72',H:'#7db4ff',cold:'#6aa6ff',warm:'#ff6f61',flow:'rgba(255,255,255,.75)'}
+ :{sea:'#b7dcea',land:'#f2f5e6',coast:'#41655f',ink:'#0a2b2b',halo:'#ffffff',iso:'rgba(10,43,43,.55)',L:'#c0262c',H:'#1553b7',cold:'#1f5fd0',warm:'#d0362f',flow:'rgba(10,43,43,.45)'};
+const FIELDS={
+ rain:{n:'Regen & sneeuw',u:'mm per uur (paars = sneeuw)',stops:[[.15,90,190,240],[1,35,120,230],[2,40,60,200],[3,230,190,30],[4,225,60,60]],lab:['licht','matig','zwaar']},
+ wind:{n:'Wind',u:'km/u',stops:[[0,120,200,190],[20,90,190,110],[35,225,200,40],[50,240,130,30],[65,220,50,70],[90,150,40,170]],lab:['0','45','90 km/u']},
+ gust:{n:'Windstoten',u:'km/u',stops:[[0,120,200,190],[30,90,190,110],[55,225,200,40],[75,240,130,30],[100,220,50,70],[130,150,40,170]],lab:['0','65','130 km/u']},
+ temp:{n:'Temperatuur',u:'°C',stops:[[-10,130,80,200],[-2,60,110,220],[3,80,190,220],[8,100,190,120],[14,230,200,50],[20,240,130,40],[28,210,50,50]],lab:['-10','9','28 °C']},
+ cloud:{n:'Wolken',u:'% bedekt',stops:[[0,170,185,200],[1,205,212,222]],lab:['helder','half','dicht']},
+ thunder:{n:'Onweer',u:'% kans',stops:[[5,250,220,60],[30,245,150,30],[60,220,50,60],[90,160,40,180]],lab:['laag','middel','hoog']},
+ vis:{n:'Zicht & mist',u:'km zicht (grijs = mist)',stops:[[0,150,150,160],[10,200,200,190]],lab:['dichte mist','matig','10 km+']}};
+function ramp(st,v){if(v<=st[0][0])return st[0].slice(1);for(let i=1;i<st.length;i++)if(v<=st[i][0]){const a=st[i-1],b=st[i],f=(v-a[0])/(b[0]-a[0]);return[1,2,3].map(k=>a[k]+(b[k]-a[k])*f)}return st[st.length-1].slice(1)}
+function sample(x,y){const s=FIELDS[field].stops;
+ if(field==='rain'){const r=R(x,y,T);if(!r)return null;const c=tempAt(x,y,T)<1.5?[180,110,230]:ramp(s,r);return[...c,Math.min(225,120+r*40)]}
+ if(field==='wind')return[...ramp(s,wind(x,y,T).kmh),165];
+ if(field==='gust'){const n=near(x,y,T);return[...ramp(s,gust(wind(x,y,T),R(x,y,T,n))),165]}
+ if(field==='temp')return[...ramp(s,tempAt(x,y,T)),165];
+ if(field==='cloud'){const c=cloud(x,y,T);return[...ramp(s,c),c*(dark()?190:235)]}
+ if(field==='thunder'){const v=thunder(x,y,T);return v<5?null:[...ramp(s,v),200]}
+ const v=visib(x,y,T);return v>=10?null:[...ramp(s,v),230-v*18]}
+/* ---------- kaartgeometrie ---------- */
+const rough={coast:[[[-9,37],[-9,43],[-2,43.5],[-1,46],[-5,48.5],[-2,48.7],[-1.5,49.6],[1.6,50.9],[3.4,51.35],[4.55,52.45],[4.75,52.96],[5.4,53.2],[7,53.35],[8.5,53.6],[8.1,55.5],[8.6,57.1],[10.6,57.7],[10.2,56],[11,54.3],[19,54.4],[24,57.2],[30,60],[40,60],[40,45],[28,41],[23,36.5],[13.5,45.6],[18.5,40],[16,38],[10,44],[3,43],[-2,36.7],[-6,36]],[[-5.5,50],[1.4,51.1],[1.7,52.7],[-1.5,55],[-2,57.5],[-3.5,58.6],[-5.5,58],[-3,54.5],[-4.5,53.3],[-5,51.7]],[[-10,51.5],[-6,52.2],[-6,54.5],[-8,55.3],[-10,54]],[[5,59],[10.5,59.3],[12.5,56.2],[16,56.2],[19,59.5],[17.5,62],[22,65.5],[30,60.5],[35,70],[25,71],[15,68],[5,62]]],
+ lake:[[[5.05,52.95],[5.4,53.05],[5.85,52.6],[5.45,52.45],[5.05,52.4],[5.3,52.72]]]};
+let geo=rough;$('geo').textContent='Kaart: grove lijnen, detailkaart wordt geladen.';
+function decode(topo){const {scale,translate}=topo.transform,arcs=topo.arcs.map(a=>{let x=0,y=0;return a.map(([dx,dy])=>{x+=dx;y+=dy;return[x*scale[0]+translate[0],y*scale[1]+translate[1]]})});
+ const ring=ids=>{const out=[];for(const i of ids){const a=i<0?arcs[~i].slice().reverse():arcs[i];out.push(...(out.length?a.slice(1):a))}return out},rings=[];
+ for(const geom of topo.objects.countries.geometries){const polys=geom.type==='Polygon'?[geom.arcs]:geom.type==='MultiPolygon'?geom.arcs:[];for(const p of polys)for(const r of p){const q=ring(r);if(q.some(([x,y])=>x>-30&&x<45&&y>32&&y<72))rings.push(q)}}return rings}
+import('https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-10m.json/+esm').then(m=>{geo={coast:decode(m.default),lake:[]};$('geo').textContent='Kaart: Natural Earth 1:10 miljoen (kust en landsgrenzen).';draw()}).catch(()=>{$('geo').textContent='Kaart: grove lijnen. De detailkaart kon hier niet laden.'});
+const CITY=[['Alkmaar',4.748,52.632,0],['Den Helder',4.76,52.96,2],['Hoorn',5.06,52.64,3],['Haarlem',4.64,52.38,3],['Amsterdam',4.9,52.37,1],['Den Haag',4.3,52.08,2],['Rotterdam',4.48,51.92,1],['Utrecht',5.12,52.09,2],['Leeuwarden',5.8,53.2,2],['Groningen',6.57,53.22,1],['Enschede',6.9,52.22,2],['Arnhem',5.9,51.98,2],['Eindhoven',5.48,51.44,2],['Middelburg',3.61,51.5,2],['Maastricht',5.69,50.85,1],['Londen',-.12,51.5,1],['Parijs',2.35,48.86,1],['Berlijn',13.4,52.52,1],['Oslo',10.75,59.91,1],['Madrid',-3.7,40.42,1],['Rome',12.5,41.9,1],['Warschau',21,52.23,1],['Reykjavik',-21.9,64.1,1]];
+const VIEWS={alk:['Alkmaar',4.85,52.65,190],nl:['Nederland',5.3,52.2,88],eu:['Europa',4,52,8.6]};
+let view='nl',cam={x:5.3,y:52.2,s:88},W=0,Hh=0;
+const k=()=>Math.cos(cam.y*Math.PI/180),X=l=>W/2+(l-cam.x)*k()*cam.s,Y=l=>Hh/2-(l-cam.y)*cam.s,lon=p=>cam.x+(p-W/2)/(k()*cam.s),lat=p=>cam.y-(p-Hh/2)/cam.s;
+const off=document.createElement('canvas');
+function size(c){const d=Math.min(devicePixelRatio||1,3);c.width=W*d;c.height=Hh*d;const x=c.getContext('2d');x.setTransform(d,0,0,d,0,0);return x}
+function draw(){W=$('box').clientWidth||340;Hh=$('box').clientHeight||460;const x=size($('map')),c=pal();
+ const path=(pts,close)=>{x.beginPath();for(let i=0;i<pts.length;i++)x[i?'lineTo':'moveTo'](X(pts[i][0]),Y(pts[i][1]));if(close)x.closePath()};
+ x.fillStyle=c.sea;x.fillRect(0,0,W,Hh);x.fillStyle=c.land;for(const r of geo.coast){path(r,1);x.fill()}x.fillStyle=c.sea;for(const r of geo.lake){path(r,1);x.fill()}
+ const st=4,ow=Math.ceil(W/st),oh=Math.ceil(Hh/st);off.width=ow;off.height=oh;const ox=off.getContext('2d'),im=ox.createImageData(ow,oh);
+ for(let j=0;j<oh;j++)for(let i=0;i<ow;i++){const s=sample(lon((i+.5)*st),lat((j+.5)*st));if(s)im.data.set(s,(j*ow+i)*4)}ox.putImageData(im,0,0);x.imageSmoothingEnabled=true;x.drawImage(off,0,0,ow*st,oh*st);
+ x.strokeStyle=c.coast;x.lineWidth=1;for(const r of [...geo.coast,...geo.lake]){path(r,1);x.stroke()}
+ if(on.Luchtdruk){const n=60,m=Math.round(n*Hh/W),gr=[];for(let j=0;j<=m;j++){gr[j]=[];for(let i=0;i<=n;i++)gr[j][i]=P(lon(W*i/n),lat(Hh*j/m),T)}
+  const step=cam.s>140?1:cam.s>40?2:4;x.strokeStyle=c.iso;x.lineWidth=1.2;x.font='600 11px Figtree,sans-serif';
+  for(let lv=956;lv<=1044;lv+=step){x.beginPath();const lab=[];for(let j=0;j<m;j++)for(let i=0;i<n;i++){const q=[[i,j],[i+1,j],[i+1,j+1],[i,j+1]],e=[];for(let a=0;a<4;a++){const[i1,j1]=q[a],[i2,j2]=q[(a+1)%4],p1=gr[j1][i1],p2=gr[j2][i2];if((p1<lv)!==(p2<lv)){const f=(lv-p1)/(p2-p1);e.push([W*(i1+(i2-i1)*f)/n,Hh*(j1+(j2-j1)*f)/m])}}if(e.length>=2){x.moveTo(...e[0]);x.lineTo(...e[1]);if(i===9||j===m-5)lab.push(e[0])}}
+   x.stroke();if(lab.length){const[a,b]=lab[0];x.lineWidth=3;x.strokeStyle=c.halo;x.strokeText(lv,a,b);x.fillStyle=c.ink;x.fillText(lv,a,b);x.strokeStyle=c.iso;x.lineWidth=1.2}}}
+ if(on.Fronten)for(const l of lows(T)){const f=fronts(l);for(const key of ['cold','warm']){path(f[key]);x.strokeStyle=x.fillStyle=c[key];x.lineWidth=3;x.stroke();for(let i=0;i<3;i++){const a=f[key][i],b=f[key][i+1];for(const u of [.2,.5,.8]){const an=Math.atan2(Y(b[1])-Y(a[1]),X(b[0])-X(a[0]));x.save();x.translate(X(a[0]+(b[0]-a[0])*u),Y(a[1]+(b[1]-a[1])*u));x.rotate(an);x.beginPath();if(key==='cold'){x.moveTo(-7,0);x.lineTo(0,-10);x.lineTo(7,0)}else x.arc(0,0,6,Math.PI,0);x.fill();x.restore()}}}}
+ const halo=(t,px,py,col)=>{x.lineWidth=3.5;x.strokeStyle=c.halo;x.strokeText(t,px,py);x.fillStyle=col||c.ink;x.fillText(t,px,py)};
+ x.textAlign='center';if(on.Luchtdruk)for(const[l,ch,col]of [...lows(T).map(l=>[l,'L',c.L]),[high(T),'H',c.H]]){const px=X(l.x),py=Y(l.y);if(px>0&&px<W&&py>24&&py<Hh-16){x.font='700 32px "Bricolage Grotesque",sans-serif';halo(ch,px,py,col);x.font='700 11px Figtree,sans-serif';halo(Math.round(P(l.x,l.y,T))+' hPa',px,py+14)}}
+ x.textAlign='left';const lvl=cam.s>140?3:cam.s>60?2:1,used=[];
+ for(const[n,lo,la,p]of CITY){if(p>lvl)continue;const px=X(lo),py=Y(la);if(px<0||px>W-30||py<10||py>Hh-10||used.some(([a,b])=>Math.abs(a-px)<62&&Math.abs(b-py)<30))continue;used.push([px,py]);
+  x.fillStyle=c.ink;x.beginPath();x.arc(px,py,p?2.5:5,0,7);x.fill();x.font='700 12px Figtree,sans-serif';halo(n,px+7,py+1);
+  if(on.Waarden){const a=at(T,lo,la),v={rain:a.r?a.r.toFixed(1)+' mm':Math.round(a.temp)+'°',wind:DIRS[dirI(a.w)]+' '+bft(a.w.kmh)+' Bft',gust:Math.round(a.gust)+' km/u',temp:Math.round(a.temp)+'°',cloud:Math.round(a.cloud*100)+'%',thunder:Math.round(a.thunder)+'%',vis:a.vis<10?a.vis.toFixed(1)+' km':'10+ km'}[field];x.font='600 11px Figtree,sans-serif';halo(v,px+7,py+14)}}
+ seed();info()}
+/* ---------- bewegende windstromen ---------- */
+let parts=[],fx=null,raf=0;const calm=matchMedia('(prefers-reduced-motion:reduce)');
+const spawn=()=>({x:Math.random()*W,y:Math.random()*Hh,a:Math.random()*60});
+function seed(){cancelAnimationFrame(raf);fx=size($('flow'));if(!on.Windstromen)return;const col=pal().flow;
+ const n=Math.round(W*Hh/900);parts=Array.from({length:n},spawn);
+ const step=()=>{fx.globalCompositeOperation='destination-in';fx.fillStyle='rgba(0,0,0,.82)';fx.fillRect(0,0,W,Hh);fx.globalCompositeOperation='source-over';fx.strokeStyle=col;fx.lineWidth=1.1;fx.beginPath();
+  for(const p of parts){const w=wind(lon(p.x),lat(p.y),T),m=Math.hypot(w.u,w.v)||1,sp=.3+w.kmh/38,nx=p.x+w.u/m*sp,ny=p.y-w.v/m*sp;fx.moveTo(p.x,p.y);fx.lineTo(nx,ny);p.x=nx;p.y=ny;if(++p.a>90||nx<0||ny<0||nx>W||ny>Hh)Object.assign(p,spawn(),{a:0})}fx.stroke()};
+ if(calm.matches){for(let i=0;i<30;i++)step();return}const loop=()=>{step();raf=requestAnimationFrame(loop)};loop()}
+/* ---------- tik op de kaart ---------- */
+const rows=a=>[['Temperatuur',Math.round(a.temp)+' °C'],['Voelt als',Math.round(a.feel)+' °C'],[a.snow?'Sneeuw':'Regen',a.r?a.r.toFixed(1)+(a.snow?' cm/u':' mm/u'):'droog'],['Kans neerslag',a.chance+'%'],['Wind',DIRS[dirI(a.w)]+' '+bft(a.w.kmh)+' Bft'],['Windsnelheid',Math.round(a.w.kmh)+' km/u'],['Windstoten',Math.round(a.gust)+' km/u'],['Luchtdruk',Math.round(a.p)+' hPa'],['Onweerskans',Math.round(a.thunder)+'%'],['Bewolking',Math.round(a.cloud*100)+'%'],['Luchtvochtigheid',a.hum+'%'],['Zicht',a.vis<10?a.vis.toFixed(1)+' km':'10+ km'],['Gladheid',a.ice?'ja':'nee']];
+const kv=r=>r.map(([l,v])=>'<div><span>'+l+'</span><b>'+v+'</b></div>').join('');
+function info(){$('info').innerHTML=pick?'<b>Gekozen punt, '+(T?when(T):'nu')+'</b><div class="kv">'+kv(rows(at(T,...pick)))+'</div>':'<span class="tag">Tik op de kaart voor alle waarden op die plek. Sleep om te schuiven.</span>';
+}
+let down=null;const box=$('box');
+box.onpointerdown=e=>{if(e.target.closest('button'))return;down={x:e.clientX,y:e.clientY,cx:cam.x,cy:cam.y,moved:0};box.setPointerCapture(e.pointerId)};
+box.onpointermove=e=>{if(!down)return;const dx=e.clientX-down.x,dy=e.clientY-down.y;if(Math.hypot(dx,dy)>6)down.moved=1;if(down.moved){$('map').style.transform=$('flow').style.transform=`translate(${dx}px,${dy}px)`}};
+box.onpointerup=e=>{if(!down)return;const d=down;down=null;$('map').style.transform=$('flow').style.transform='';if(d.moved){cam.x=clamp(d.cx-(e.clientX-d.x)/(k()*cam.s),-24,36);cam.y=clamp(d.cy+(e.clientY-d.y)/cam.s,36,68);draw()}else{const b=box.getBoundingClientRect();pick=[lon(e.clientX-b.left),lat(e.clientY-b.top)];info()}};
+box.onpointercancel=()=>{down=null;$('map').style.transform=$('flow').style.transform=''};
+const zoom=f=>{cam.s=clamp(cam.s*f,7,420);draw()};$('zi').onclick=()=>zoom(1.6);$('zo').onclick=()=>zoom(1/1.6);$('big').onclick=()=>{box.classList.toggle('big');draw()};
+/* ---------- grafiek ---------- */
+function meteogram(s){const n=s.length-1,WW=340,row=(y,title,lines,bars)=>{const all=[...lines.flatMap(l=>s.map(l[0]))],lo=bars?0:Math.min(...all),hi=bars?Math.max(3,...s.map(bars)):Math.max(...all,lo+1),px=i=>8+i/n*(WW-16),py=v=>y+58-(v-lo)/(hi-lo)*40;
+  let o=`<text x="8" y="${y+10}">${title}  ${bars?'max '+Math.max(...s.map(bars)).toFixed(1):Math.round(Math.min(...all))+' tot '+Math.round(Math.max(...all))}</text>`;
+  if(bars){const st=Math.max(1,Math.ceil(n/48));for(let i=0;i<=n;i+=st)o+=`<rect x="${px(i)-2}" y="${py(bars(s[i]))}" width="${Math.max(2,(WW-20)/(n/st+1)-1)}" height="${y+58-py(bars(s[i]))}" fill="${s[i].snow?'#a46ee0':'var(--btn)'}"/>`}
+  for(const[f,col,dash]of lines)o+=`<polyline fill="none" stroke="${col}" stroke-width="2" stroke-dasharray="${dash||''}" points="${s.map((a,i)=>px(i)+','+py(f(a))).join(' ')}"/>`;return o};
+ const c=pal();$('mg').innerHTML=`<svg class="mg" viewBox="0 0 ${WW} 300" role="img" aria-label="Grafiek van temperatuur, neerslag, wind en luchtdruk">`+row(0,'Temperatuur °C (stippel: gevoel)',[[a=>a.temp,c.warm],[a=>a.feel,c.warm,'4 3']])+row(70,'Neerslag mm/u',[],a=>a.r)+row(140,'Wind km/u (stippel: stoten)',[[a=>a.w.kmh,c.cold],[a=>a.gust,c.cold,'4 3']])+row(210,'Luchtdruk hPa',[[a=>a.p,c.ink]])+`<text x="8" y="292">nu</text><text x="170" y="292" text-anchor="middle">${when(Math.round(H/2))}</text><text x="332" y="292" text-anchor="end">${when(H)}</text></svg>`}
+/* ---------- bediening ---------- */
+function chips(el,items,isOn,click){$(el).innerHTML='';for(const[label,val]of items){const b=document.createElement('button');b.textContent=label;b.setAttribute('aria-pressed',isOn(val));b.onclick=()=>click(val);$(el).appendChild(b)}}
+const EXPL={rain:'Blauw is regen, geel en rood zijn zware buien, paars is sneeuw.',wind:'De kleur toont de kracht, de bewegende lijntjes de richting. Wind draait tegen de klok in om een lagedrukgebied.',gust:'Windstoten zijn korte uithalen. Vanaf 75 km/u geeft het KNMI meestal een waarschuwing.',temp:'Warme en koude lucht. Kijk wat er achter een front binnenkomt.',cloud:'Hoe wit, hoe dichter het wolkendek.',thunder:'Kans op onweer, vooral op en vlak voor een koufront.',vis:'Grijs is mist of slecht zicht, meestal in rustig weer bij hoge druk.'};
+function controls(){chips('hor',HOR,v=>v===H,v=>{stop();H=v;T=0;all()});
+ chips('view',Object.entries(VIEWS).map(([id,v])=>[v[0],id]),v=>v===view,v=>{view=v;const[,x,y,s]=VIEWS[v];cam={x,y,s};pick=null;controls();draw()});
+ chips('field',Object.entries(FIELDS).map(([id,f])=>[f.n,id]),v=>v===field,v=>{field=v;controls();draw()});
+ chips('layers',Object.keys(on).map(n=>[n,n]),v=>!!on[v],v=>{on[v]^=1;controls();draw()});
+ const th=document.documentElement.dataset.theme||'';chips('theme',[['Automatisch',''],['Licht','light'],['Donker','dark']],v=>v===th,v=>{v?document.documentElement.dataset.theme=v:delete document.documentElement.dataset.theme;all()});
+ const f=FIELDS[field],lo=f.stops[0][0],hi=f.stops[f.stops.length-1][0];
+ $('scale').style.background='linear-gradient(90deg,'+f.stops.map(s=>`rgb(${s.slice(1)}) ${(s[0]-lo)/(hi-lo)*100}%`).join(',')+')';
+ $('sl').innerHTML=f.lab.map(l=>'<span>'+l+'</span>').join('');
+ $('explain').innerHTML='<b>'+f.n+'</b>, '+f.u+'. '+EXPL[field]+'<br><b>H</b> hogedruk: rustig. <b>L</b> lagedruk: wind en regen. Driehoekjes: koufront. Bolletjes: warmtefront. Lijnen dicht op elkaar: veel wind.'}
+function frame(){$('t').value=T;$('tl').textContent=T?when(T):'nu';draw()}
+function stop(){clearInterval(timer);timer=null;$('play').textContent='Afspelen'}
+$('play').onclick=()=>{if(timer)return stop();if(T>=H)T=0;$('play').textContent='Pauze';const st=Math.max(1,Math.round(H/48));timer=setInterval(()=>{T=Math.min(H,T+st);frame();if(T>=H)stop()},350)};
+$('t').oninput=e=>{stop();T=+e.target.value;frame()};
+function all(){controls();const s=series(),a=s[s.length-1],n=s[0];story(s);$('t').max=H;
+ $('tiles').innerHTML=[['Over '+HOR.find(h=>h[1]===H)[0],Math.round(a.temp)+' °C'],[a.snow?'Sneeuw dan':'Regen dan',a.r?a.r.toFixed(1)+' mm/u':'droog'],['Wind dan',DIRS[dirI(a.w)]+' '+bft(a.w.kmh)+' Bft'],['Luchtdruk dan',Math.round(a.p)+' '+(a.p-n.p>2?'↑':a.p-n.p<-2?'↓':'→')]].map(([l,v])=>'<div class="card">'+l+'<b>'+v+'</b></div>').join('');
+ $('ct').textContent='Verloop in Alkmaar, '+HOR.find(h=>h[1]===H)[0];meteogram(s);
+ $('all').innerHTML=kv(rows(n).concat([['Zon op','08:41'],['Zon onder','16:29']]));
+ const dz=$('days');dz.hidden=H<168;if(H>=168)dz.innerHTML='<h2 style="margin-bottom:8px">Per dag</h2>'+Array.from({length:H/24},(_,i)=>{const q=s.slice(i*24,i*24+24),sum=q.reduce((m,a)=>m+a.r,0),sn=q.some(a=>a.snow),th=q.some(a=>a.thunder>30);return'<div class="day"><b>'+dt(i*24).toLocaleDateString('nl-NL',{weekday:'short',day:'numeric'})+'</b><span>'+(sum<.5?'Droog':Math.round(sum)+(sn?' mm, sneeuw':' mm regen'))+(th?', onweer':'')+', '+Math.round(Math.min(...q.map(a=>a.temp)))+' tot '+Math.round(Math.max(...q.map(a=>a.temp)))+' °C, stoten '+Math.round(Math.max(...q.map(a=>a.gust)))+'</span><span class="tag">'+(i<3?'goed':i<7?'redelijk':'trend')+'</span></div>'}).join('');
+ frame()}
+let rw=0;addEventListener('resize',()=>{if(innerWidth!==rw){rw=innerWidth;draw()}});matchMedia('(prefers-color-scheme:dark)').addEventListener('change',all);
+rw=innerWidth;all();document.fonts&&document.fonts.ready.then(draw);
+</script></body></html>

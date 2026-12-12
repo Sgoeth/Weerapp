@@ -1,0 +1,210 @@
+// Weerpraatje en dagteksten uit vaste regels. Geen AI: dezelfde cijfers geven altijd dezelfde tekst.
+import { MODELS } from './data.js';
+
+const TZ = 'Europe/Amsterdam';
+export const hm = ts => new Date(ts).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit', timeZone: TZ });
+const ymd = ts => new Date(ts).toLocaleDateString('en-CA', { timeZone: TZ });
+export const weekday = (ts, style = 'long') => new Date(ts).toLocaleDateString('nl-NL', { weekday: style, timeZone: TZ });
+export const dayLabel = ts => {
+  const diff = Math.round((Date.parse(ymd(ts)) - Date.parse(ymd(Date.now()))) / 864e5);
+  return diff === 0 ? 'vandaag' : diff === 1 ? 'morgen' : diff === 2 ? 'overmorgen' : weekday(ts);
+};
+// "15:00", "morgen 03:00", "zondag 15:00"
+export const when = ts => { const d = dayLabel(ts); return (d === 'vandaag' ? '' : d + ' ') + hm(ts); };
+export const r0 = x => Math.round(x) === 0 ? 0 : Math.round(x); // geen "-0"
+export const nl1 = x => x.toFixed(1).replace('.', ',');
+
+export const BFT = [1, 6, 12, 20, 29, 39, 50, 62, 75, 89, 103, 118];
+export const bft = kmh => BFT.filter(v => kmh >= v).length;
+const BFT_WORD = ['windstil', 'zwak', 'zwak', 'matig', 'matig', 'vrij krachtig', 'krachtig', 'hard', 'stormachtig', 'storm', 'zware storm', 'zeer zware storm', 'orkaan'];
+export const bftWord = b => BFT_WORD[b];
+export const DIR = ['N', 'NO', 'O', 'ZO', 'Z', 'ZW', 'W', 'NW'];
+const DIR_LONG = ['noorden', 'noordoosten', 'oosten', 'zuidoosten', 'zuiden', 'zuidwesten', 'westen', 'noordwesten'];
+export const dirI = deg => Math.round(((deg % 360) + 360) % 360 / 45) % 8;
+export const dirLong = deg => DIR_LONG[dirI(deg)];
+
+export const ICE = ['nee', 'kleine kans', 'kans', 'grote kans'];
+export const STORM = ['geen', 'klein', 'kans', 'grote kans'];
+
+const sum = (a, f) => a.reduce((s, x) => s + (f(x) ?? 0), 0);
+const max = (a, f) => Math.max(...a.map(x => f(x) ?? -Infinity));
+const min = (a, f) => Math.min(...a.map(x => f(x) ?? Infinity));
+const wet = o => (o.pr ?? 0) >= 0.1;
+
+function precipKind(a) {
+  const snow = sum(a, o => o.snow), rain = sum(a, o => o.rain), showers = sum(a, o => o.showers);
+  if (snow > 0.2 && snow * 7 >= rain + showers) return 'sneeuw';
+  if (snow > 0.2) return 'regen en natte sneeuw';
+  return showers > rain ? 'buien' : 'regen';
+}
+function intensity(mm) { return mm < 0.5 ? 'lichte ' : mm < 2.5 ? '' : mm < 6 ? 'flinke ' : 'zware '; }
+
+// Druktendens over 3 uur, zoals op een barometer
+export function pressureTrend(hours, i) {
+  const a = hours[i], b = hours[i - 3];
+  if (!a || !b || a.p == null || b.p == null) return { d: 0, word: 'onbekend', arrow: '' };
+  const d = a.p - b.p, ad = Math.abs(d);
+  const word = ad < 0.5 ? 'gelijk' : (d > 0 ? 'stijgend' : 'dalend') + (ad >= 3.5 ? ', snel' : ad < 1.5 ? ', langzaam' : '');
+  return { d, word, arrow: ad < 0.5 ? '→' : d > 0 ? '↑' : '↓' };
+}
+
+// ---------- weerpraatje ----------
+export function story(model, i0, H, label) {
+  const hrs = model.hours, win = hrs.slice(i0, i0 + Math.max(H, 1) + 1);
+  if (H >= 168) return storyDays(model, i0, H, label);
+
+  const now = win[0], end = win[win.length - 1];
+  const tmin = min(win, o => o.temp), tmax = max(win, o => o.temp), fmin = min(win, o => o.feel);
+  const gmax = max(win, o => o.wg), wmax = max(win, o => o.ws), atMax = win.find(o => o.ws === wmax) || now;
+  const total = sum(win.slice(1), o => o.pr), snowSum = sum(win.slice(1), o => o.snow);
+  const ice = max(win, o => o.ice), storm = max(win, o => o.storm), vmin = min(win, o => o.vis);
+  const popMax = max(win, o => o.pop ?? -1);
+  const cloud = sum(win, o => o.cloud) / win.length;
+  const kind = precipKind(win.slice(1));
+
+  // kop: het belangrijkste eerst
+  let head;
+  if (ice >= 2) head = snowSum > 0.2 ? 'Sneeuw en kans op gladheid' : 'Kans op gladheid, kijk uit op de fiets';
+  else if (snowSum > 0.2) head = 'Er valt sneeuw';
+  else if (storm >= 2) head = 'Kans op onweer';
+  else if (gmax >= 75) head = 'Zware windstoten, pas op met fietsen';
+  else if (gmax >= 60) head = 'Veel wind met harde stoten';
+  else if (vmin < 1000) head = 'Kans op mist';
+  else if (!win.slice(1).some(wet)) head = tmin < 0 ? 'Droog, wel vorst' : cloud < 35 ? 'Droog en vaak zonnig' : cloud > 75 ? 'Droog maar grijs' : 'Droog weer';
+  else head = total < 1 ? 'Af en toe een beetje ' + (kind === 'buien' ? 'regen' : kind) : (kind === 'buien' ? 'Buien' : kind[0].toUpperCase() + kind.slice(1)) + ', neem een regenjas mee';
+
+  const s = [];
+  // neerslag in de tijd
+  const wetIdx = win.map((o, k) => wet(o) ? k : -1).filter(k => k >= 0);
+  if (!wetIdx.length) {
+    s.push('De komende ' + label + ' blijft het droog' + (popMax >= 30 ? ', al is er ' + popMax + '% kans op een bui.' : '.'));
+  } else if (wetIdx[0] === 0) {
+    const dry = win.findIndex((o, k) => k > 0 && !wet(o) && (!win[k + 1] || !wet(win[k + 1])));
+    s.push('Op dit moment valt er ' + (now.snow > 0 ? 'sneeuw' : 'regen') + '. ' +
+      (dry > 0 ? 'Rond ' + when(win[dry].ts) + ' wordt het droog.' : 'Dat houdt de komende ' + label + ' aan.'));
+  } else {
+    const first = win[wetIdx[0]];
+    s.push('Droog tot ongeveer ' + when(first.ts) + ', daarna ' + intensity(max(win, o => o.pr)) + kind + '.');
+  }
+  if (total >= 0.3) s.push('In totaal ' + (snowSum > 0.2 ? nl1(snowSum) + ' cm sneeuw' : nl1(total) + ' mm') + '.');
+
+  // temperatuur
+  const t = r0(tmin) === r0(tmax) ? 'De temperatuur blijft rond ' + r0(tmin) + ' graden' : 'De temperatuur ligt tussen ' + r0(tmin) + ' en ' + r0(tmax) + ' graden';
+  s.push(t + (fmin < tmin - 2 ? ', door de wind voelt het als ' + r0(fmin) + '.' : '.'));
+
+  // wind
+  s.push('De wind komt uit het ' + dirLong(atMax.wd) + ', ' + bftWord(bft(wmax)) + ' (kracht ' + bft(wmax) + ')' +
+    (gmax >= 40 ? ', met stoten tot ' + r0(gmax) + ' km/u.' : '.'));
+
+  // luchtdruk: verandering over de periode, of de barometer als de periode kort is
+  if (H >= 8) {
+    const dp = (end.p ?? 0) - (now.p ?? 0);
+    s.push(dp <= -6 ? 'De luchtdruk daalt flink: er komt onrustig weer aan.' : dp <= -3 ? 'De luchtdruk daalt: het weer wordt wisselvalliger.'
+      : dp >= 6 ? 'De luchtdruk stijgt flink: het wordt rustiger.' : dp >= 3 ? 'De luchtdruk stijgt: het wordt rustiger.' : 'De luchtdruk verandert weinig.');
+  } else {
+    const pt = pressureTrend(hrs, i0);
+    if (pt.d <= -3.5) s.push('De luchtdruk daalt snel, de wind kan nog aantrekken.');
+  }
+  if (ice >= 1 && head.indexOf('glad') < 0) s.push('Let op: ' + ICE[ice] + ' op gladheid.');
+  if (storm === 1) s.push('Een enkele onweersbui is niet uitgesloten.');
+  if (vmin < 1000 && head !== 'Kans op mist') s.push('Plaatselijk mist, zicht soms onder ' + (vmin < 200 ? '200 meter' : '1 kilometer') + '.');
+  if (H >= 48) s.push(spreadNote(win));
+  return { head, text: s.filter(Boolean).join(' ') };
+}
+
+function spreadNote(win) {
+  const late = win.slice(-12), sp = late.map(o => o.ens?.tsd).filter(x => x != null);
+  if (!sp.length) return '';
+  const a = sp.reduce((x, y) => x + y, 0) / sp.length;
+  return a > 2 ? 'Aan het eind van de periode lopen de berekeningen uiteen, dus de details kunnen nog veranderen.' : '';
+}
+
+function storyDays(model, i0, H, label) {
+  const ds = daySummaries(model).slice(0, H / 24);
+  const wetDays = ds.filter(d => d.pr >= 1), dry = ds.filter(d => d.pr < 1);
+  const frost = ds.filter(d => d.tmin < 0), windy = ds.filter(d => d.gmax >= 60);
+  const tmaxs = ds.map(d => d.tmax);
+  const firstHalf = tmaxs.slice(0, Math.ceil(tmaxs.length / 2)), secondHalf = tmaxs.slice(Math.ceil(tmaxs.length / 2));
+  const avg = a => a.reduce((s, x) => s + x, 0) / a.length;
+  const trend = avg(secondHalf) - avg(firstHalf);
+  const wettest = wetDays.slice().sort((a, b) => b.pr - a.pr)[0];
+  const snowDays = ds.filter(d => d.snow > 0.2);
+
+  const head = snowDays.length ? 'Kans op sneeuw in de komende ' + label
+    : wetDays.length >= ds.length * 0.7 ? 'Wisselvallig, vaak nat'
+    : wetDays.length <= ds.length * 0.3 ? (frost.length > 2 ? 'Vooral droog, nachten met vorst' : 'Vooral droog weer')
+    : 'Afwisselend droog en nat';
+  const s = [];
+  s.push('Van de komende ' + ds.length + ' dagen zijn er ' + wetDays.length + ' met regen of sneeuw' +
+    (wettest ? ', de natste is ' + weekday(wettest.ts) + ' ' + new Date(wettest.ts).toLocaleDateString('nl-NL', { day: 'numeric', month: 'long', timeZone: TZ }) + ' (ongeveer ' + r0(wettest.pr) + ' mm).' : '.'));
+  const lo = r0(Math.min(...tmaxs)), hi = r0(Math.max(...tmaxs));
+  s.push('Overdag wordt het ' + (lo === hi ? 'rond ' + lo : lo + ' tot ' + hi) + ' graden' +
+    (Math.abs(trend) >= 2 ? ', ' + (trend > 0 ? 'later in de periode zachter' : 'later in de periode kouder') + '.' : '.'));
+  if (frost.length) s.push(frost.length === 1 ? 'Eén nacht met lichte vorst.' : frost.length + ' nachten met vorst, de koudste tot ' + r0(Math.min(...frost.map(d => d.tmin))) + ' graden.');
+  if (windy.length) s.push('Op ' + windy.length + (windy.length === 1 ? ' dag' : ' dagen') + ' stoten van 60 km/u of meer.');
+  s.push(H > 168 ? 'Na een week is dit alleen een trend: de modellen lopen dan te ver uiteen voor details.' : 'Na een dag of vijf wordt de verwachting onzekerder.');
+  return { head, text: s.join(' ') };
+}
+
+// ---------- per dag ----------
+export function daySummaries(model) {
+  const byDay = new Map();
+  for (const o of model.hours) { const k = ymd(o.ts); if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(o); }
+  const today = ymd(Date.now());
+  const out = [];
+  for (let [k, a] of byDay) {
+    if (k < today || (k > today && a.length < 20)) continue; // gisteren en een halve laatste dag niet tonen
+    if (k === today) { const t = Date.now() - 3600e3; const rest = a.filter(o => o.ts >= t); if (rest.length) a = rest; }
+    const d = {
+      key: k, ts: a[12]?.ts ?? a[0].ts, hours: a,
+      tmin: min(a, o => o.temp), tmax: max(a, o => o.temp), pr: sum(a, o => o.pr), snow: sum(a, o => o.snow),
+      gmax: max(a, o => o.wg), wmax: max(a, o => o.ws), wdir: a.find(o => o.ws === max(a, x => x.ws))?.wd,
+      pop: max(a, o => o.pop ?? -1), ice: max(a, o => o.ice), storm: max(a, o => o.storm),
+      sun: a.filter(o => o.day).reduce((s, o) => s + (100 - (o.cloud ?? 100)), 0) / Math.max(1, a.filter(o => o.day).length),
+      wetHours: a.filter(wet).length
+    };
+    d.lead = out.length; // 0 = vandaag
+    Object.assign(d, certainty(d));
+    out.push(d);
+  }
+  return out;
+}
+
+// Zekerheid uit twee dingen: verschil tussen de drie modellen en de spreiding in het ensemble.
+function certainty(d) {
+  const per = MODELS.map(m => {
+    const t = d.hours.map(o => o.m[m]?.temp).filter(x => x != null), p = d.hours.map(o => o.m[m]?.pr).filter(x => x != null);
+    return t.length >= Math.min(18, d.hours.length - 2) ? { tmax: Math.max(...t), pr: p.reduce((s, x) => s + x, 0) } : null;
+  }).filter(Boolean);
+  const tsd = d.hours.map(o => o.ens?.tsd).filter(x => x != null);
+  const ensSd = tsd.length ? tsd.reduce((s, x) => s + x, 0) / tsd.length : null;
+
+  let tRange = null, rainSplit = false;
+  if (per.length >= 2) {
+    tRange = Math.max(...per.map(x => x.tmax)) - Math.min(...per.map(x => x.tmax));
+    const cls = per.map(x => x.pr < 1 ? 0 : x.pr < 5 ? 1 : 2);
+    rainSplit = Math.max(...cls) - Math.min(...cls) >= 2 || (cls.includes(0) && cls.includes(1) && Math.max(...per.map(x => x.pr)) >= 3);
+  }
+  const why = [];
+  let score = 0; // 0 goed, 1 redelijk, 2 trend
+  if (tRange != null) { if (tRange > 4) { score = 2; why.push('modellen verschillen ' + r0(tRange) + ' graden'); } else if (tRange > 2) { score = Math.max(score, 1); why.push('temperatuur verschilt ' + r0(tRange) + ' graden tussen modellen'); } }
+  if (rainSplit) { score = Math.max(score, 1); why.push('modellen twijfelen over regen'); }
+  if (ensSd != null) { if (ensSd > 3) { score = 2; why.push('grote spreiding in het ensemble'); } else if (ensSd > 1.6) score = Math.max(score, 1); }
+  if (d.lead >= 7) { score = 2; if (!why.length) why.push('meer dan een week vooruit'); }
+  else if (d.lead >= 4) score = Math.max(score, 1);
+  if (per.length < 2 && d.lead >= 3) { score = Math.max(score, 1); }
+  if (!why.length) why.push(per.length >= 2 ? 'modellen zijn het eens' : 'alleen één model beschikbaar');
+  return { cert: ['goed', 'redelijk', 'trend'][score], why: why.join(', '), models: per.length };
+}
+
+export function dayLine(d) {
+  const parts = [];
+  if (d.snow > 0.2) parts.push(nl1(d.snow) + ' cm sneeuw');
+  else if (d.pr >= 0.3) parts.push((d.pr < 1 ? 'beetje regen' : r0(d.pr) + ' mm ' + (d.hours.reduce((s, o) => s + (o.showers ?? 0), 0) > d.pr / 2 ? 'in buien' : 'regen')));
+  else parts.push(d.sun > 60 ? 'droog, zonnig' : d.sun > 30 ? 'droog, af en toe zon' : 'droog, bewolkt');
+  if (d.pop >= 0 && d.pr < 1) { if (d.pop >= 30) parts.push(d.pop + '% kans op een bui'); }
+  parts.push(DIR[dirI(d.wdir ?? 0)] + ' ' + bft(d.wmax) + ' Bft' + (d.gmax >= 50 ? ', stoten ' + r0(d.gmax) + ' km/u' : ''));
+  if (d.storm >= 2) parts.push('kans op onweer');
+  if (d.ice >= 2) parts.push('kans op gladheid');
+  return parts.join(' · ');
+}
