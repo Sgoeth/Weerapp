@@ -239,3 +239,4 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) refr
 setInterval(() => { if (!document.hidden) refresh(); }, 10 * 60e3);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', render);
 addEventListener('online', () => refresh(true));
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { /* geen offline-modus, de app werkt verder gewoon */ });
