@@ -76,7 +76,9 @@ export function nieuweMeldingen(items, gemeld) {
 }
 
 async function verstuur(berichten) {
-  const sub = process.env.PUSH_SUBSCRIPTION, priv = process.env.VAPID_PRIVATE, pub = process.env.VAPID_PUBLIC;
+  const sub = process.env.PUSH_SUBSCRIPTION, priv = process.env.VAPID_PRIVATE;
+  // De openbare sleutel staat in js/config.js (mag openbaar zijn)
+  const pub = (await readFile(new URL('../js/config.js', import.meta.url), 'utf8')).match(/VAPID_PUBLIC = '([^']+)'/)?.[1];
   if (!berichten.length) return;
   if (!sub || !priv || !pub) { console.log('Meldingen nog niet ingesteld; zou sturen:', berichten); return; }
   const webpush = (await import('web-push')).default;

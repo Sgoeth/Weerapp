@@ -21,7 +21,6 @@ jobs:
       - run: npm ci --prefix tools --silent || npm i --prefix tools --silent
       - run: node tools/ophalen.mjs
         env:
-          VAPID_PUBLIC: ${{ vars.VAPID_PUBLIC }}
           VAPID_PRIVATE: ${{ secrets.VAPID_PRIVATE }}
           PUSH_SUBSCRIPTION: ${{ secrets.PUSH_SUBSCRIPTION }}
       - name: Bewaren

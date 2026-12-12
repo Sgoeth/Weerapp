@@ -7,17 +7,14 @@ Alles gaat via de website van GitHub en de Claude-app. Je hebt geen terminal nod
 2. Zeg tegen Claude: "Mijn GitHub-naam is …".
 
 ## Stap 2: Claude zet de app online (jij hoeft niets te doen)
-Claude maakt de repository `weerapp` aan en zet de code erin. Daarna zet Claude GitHub Pages aan.
-De app komt dan op `https://<jouw-naam>.github.io/weerapp/`.
+Repository Weerapp → Settings → Pages → bij Source: **Deploy from a branch** → Branch **main**, map **/ (root)** → Save.
+Na een paar minuten staat de app op `https://sgoeth.github.io/Weerapp/`.
 
-## Stap 3: sleutels voor meldingen (5 minuten, eenmalig)
-Claude maakt een sleutelpaar voor de meldingen:
-- de **openbare** helft komt in de app (dat mag);
-- de **geheime** helft zet je zelf in GitHub, zodat hij nooit in de code staat.
+## Stap 3: geheime sleutel voor meldingen (2 minuten, eenmalig)
+Claude heeft een sleutelpaar gemaakt. De openbare helft staat al in de app. De geheime helft zet je zelf in GitHub, zodat hij nooit in de code staat.
 
-In GitHub: repository `weerapp` → Settings → Secrets and variables → Actions:
-1. Tab **Secrets** → New repository secret → naam `VAPID_PRIVATE`, waarde: de geheime sleutel die Claude je geeft.
-2. Tab **Variables** → New repository variable → naam `VAPID_PUBLIC`, waarde: de openbare sleutel.
+In GitHub: repository Weerapp → Settings → Secrets and variables → Actions → New repository secret:
+naam `VAPID_PRIVATE`, waarde: de geheime sleutel uit het bestand dat Claude je stuurde.
 
 ## Stap 4: app op je iPhone (3 minuten)
 1. Open de link in **Safari**.
