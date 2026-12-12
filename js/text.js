@@ -10,7 +10,11 @@ export const dayLabel = ts => {
   return diff === 0 ? 'vandaag' : diff === 1 ? 'morgen' : diff === 2 ? 'overmorgen' : weekday(ts);
 };
 // "15:00", "morgen 03:00", "zondag 15:00"
-export const when = ts => { const d = dayLabel(ts); return (d === 'vandaag' ? '' : d + ' ') + hm(ts); };
+export const when = ts => {
+  const d = dayLabel(ts), h = +hm(ts).slice(0, 2);
+  if (d === 'morgen' && h < 6) return 'vannacht ' + hm(ts); // "morgen 03:00" leest als morgenmiddag-dag
+  return (d === 'vandaag' ? '' : d + ' ') + hm(ts);
+};
 export const r0 = x => Math.round(x) === 0 ? 0 : Math.round(x); // geen "-0"
 export const nl1 = x => x.toFixed(1).replace('.', ',');
 
