@@ -69,3 +69,7 @@ button:focus-visible{outline:3px solid var(--btn);outline-offset:2px}
 .src .ok::before{background:var(--good)}.src .old::before{background:var(--fair)}.src .fail::before{background:#d0362f}
 a{color:var(--ink)}
 .skel{opacity:.55}
+.tbl{margin-top:10px;font-size:13.5px}.tbl summary{cursor:pointer;font-weight:600;padding:6px 0}
+.tbl table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.tbl th,.tbl td{text-align:right;padding:4px 6px;border-top:1px solid var(--line)}.tbl th:first-child,.tbl td:first-child{text-align:left}
+.tbl th{color:var(--mute);font-weight:600}

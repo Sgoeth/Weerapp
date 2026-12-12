@@ -49,6 +49,9 @@ export function pressureTrend(hours, i) {
 }
 
 // ---------- weerpraatje ----------
+// Let op: de neerslag bij uur k is gevallen in het uur vóór k (zo levert Open-Meteo het).
+const period = (H, label) => H === 1 ? 'het komende uur' : 'de komende ' + label;
+const cap = t => t[0].toUpperCase() + t.slice(1);
 export function story(model, i0, H, label) {
   const hrs = model.hours, win = hrs.slice(i0, i0 + Math.max(H, 1) + 1);
   if (H >= 168) return storyDays(model, i0, H, label);
@@ -75,16 +78,16 @@ export function story(model, i0, H, label) {
 
   const s = [];
   // neerslag in de tijd
-  const wetIdx = win.map((o, k) => wet(o) ? k : -1).filter(k => k >= 0);
+  // rn[k] is de neerslag in het uur dat begint op win[k].ts
+  const rn = win.slice(1), wetIdx = rn.map((o, k) => wet(o) ? k : -1).filter(k => k >= 0);
   if (!wetIdx.length) {
-    s.push('De komende ' + label + ' blijft het droog' + (popMax >= 30 ? ', al is er ' + popMax + '% kans op een bui.' : '.'));
+    s.push(cap(period(H, label)) + ' blijft het droog' + (popMax >= 30 ? ', al is er ' + popMax + '% kans op een bui.' : '.'));
   } else if (wetIdx[0] === 0) {
-    const dry = win.findIndex((o, k) => k > 0 && !wet(o) && (!win[k + 1] || !wet(win[k + 1])));
-    s.push('Op dit moment valt er ' + (now.snow > 0 ? 'sneeuw' : 'regen') + '. ' +
-      (dry > 0 ? 'Rond ' + when(win[dry].ts) + ' wordt het droog.' : 'Dat houdt de komende ' + label + ' aan.'));
+    const dry = rn.findIndex((o, k) => k > 0 && !wet(o) && (!rn[k + 1] || !wet(rn[k + 1])));
+    s.push('Op dit moment valt er ' + (rn[0].snow > 0 ? 'sneeuw' : 'regen') + '. ' +
+      (dry > 0 ? 'Rond ' + when(win[dry].ts) + ' wordt het droog.' : 'Dat houdt ' + period(H, label) + ' aan.'));
   } else {
-    const first = win[wetIdx[0]];
-    s.push('Droog tot ongeveer ' + when(first.ts) + ', daarna ' + intensity(max(win, o => o.pr)) + kind + '.');
+    s.push('Droog tot ongeveer ' + when(win[wetIdx[0]].ts) + ', daarna ' + intensity(max(rn, o => o.pr)) + kind + '.');
   }
   if (total >= 0.3) s.push('In totaal ' + (snowSum > 0.2 ? nl1(snowSum) + ' cm sneeuw' : nl1(total) + ' mm') + '.');
 

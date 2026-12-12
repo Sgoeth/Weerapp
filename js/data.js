@@ -37,7 +37,9 @@ async function getJson(url) {
     if (!r.ok || j.error) throw new Error(r.status === 429 ? 'daglimiet van Open-Meteo bereikt' : (j.reason || 'fout ' + r.status));
     return j;
   } catch (e) {
-    throw new Error(e.name === 'AbortError' ? 'geen antwoord binnen 20 seconden' : (navigator.onLine === false ? 'geen internet' : e.message));
+    throw new Error(e.name === 'AbortError' ? 'geen antwoord binnen 20 seconden'
+      : navigator.onLine === false ? 'geen internet'
+      : e instanceof TypeError ? 'geen verbinding met de server' : e.message);
   } finally { clearTimeout(to); }
 }
 
@@ -166,7 +168,7 @@ export function iceRisk(H, i) {
   if ([56, 57, 66, 67].includes(code)) return 3;                       // (ijzel)regen die bevriest
   if (o.snow > 0 && o.temp <= 1) return 3;                             // sneeuw die blijft liggen
   if (o.pr >= 0.1 && o.temp <= 0.5) return 3;
-  if (o.sd > 0 && o.temp <= 0) return 2;                                // sneeuwdek dat aanvriest
+  if (o.sd >= 0.01 && o.temp <= 0) return 2;                               // sneeuwdek dat aanvriest
   const wetBefore = H.slice(Math.max(0, i - 6), i).some(x => x.pr >= 0.1);
   if (wetBefore && o.temp <= 0.5) return 2;                             // opvriezen van natte wegen
   if (o.temp <= 1 && o.dew != null && o.temp - o.dew <= 1 && !o.day && (o.cloud ?? 100) < 50) return 1; // rijp/aanvriezen in heldere nacht

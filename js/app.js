@@ -50,6 +50,7 @@ function render() {
 }
 
 function tiles(M, i0, label) {
+  if (H >= 168) return tilesDays(M, label);
   const a = M.hours[Math.min(M.hours.length - 1, i0 + H)], n = M.hours[i0];
   const win = M.hours.slice(i0 + 1, i0 + H + 1), tot = win.reduce((s, o) => s + (o.pr ?? 0), 0), snow = win.reduce((s, o) => s + (o.snow ?? 0), 0);
   const dp = (a.p ?? 0) - (n.p ?? 0);
@@ -58,6 +59,19 @@ function tiles(M, i0, label) {
     [H >= 168 ? 'Neerslag in totaal' : 'Neerslag tot dan', snow > 0.2 ? nl1(snow) + ' cm' : tot < 0.1 ? 'droog' : nl1(tot) + ' mm', a.pop != null && H < 168 ? 'kans op dat uur ' + a.pop + '%' : snow > 0.2 ? 'sneeuw' : ''],
     ['Wind dan', DIR[dirI(a.wd)] + ' ' + bft(a.ws), bftWord(bft(a.ws)) + ', stoten ' + r0(a.wg) + ' km/u'],
     ['Luchtdruk dan', r0(a.p) + ' ' + (dp > 2 ? '↑' : dp < -2 ? '↓' : '→'), 'hPa, ' + (dp >= 0 ? '+' : '') + r0(dp) + ' t.o.v. nu']
+  ];
+  $('tiles').innerHTML = t.map(([l, v, s]) => '<div class="card">' + l + '<b>' + v + '</b><small>' + s + '</small></div>').join('');
+}
+
+function tilesDays(M, label) {
+  const ds = daySummaries(M).slice(0, H / 24), dd = d => weekday(d.ts, 'short') + ' ' + new Date(d.ts).toLocaleDateString('nl-NL', { day: 'numeric', timeZone: 'Europe/Amsterdam' });
+  const pick = (f, hi) => ds.reduce((a, b) => (hi ? f(b) > f(a) : f(b) < f(a)) ? b : a);
+  const warm = pick(d => d.tmax, 1), cold = pick(d => d.tmin, 0), wet = pick(d => d.pr, 1), windy = pick(d => d.gmax, 1);
+  const t = [
+    ['Warmste dag', r0(warm.tmax) + ' °C', dd(warm)],
+    ['Koudste nacht', r0(cold.tmin) + ' °C', dd(cold)],
+    ['Natste dag', wet.pr < 0.3 ? 'droog' : r0(wet.pr) + ' mm', wet.pr < 0.3 ? 'alle ' + ds.length + ' dagen' : dd(wet)],
+    ['Hardste wind', r0(windy.gmax) + ' km/u', 'stoten, ' + dd(windy)]
   ];
   $('tiles').innerHTML = t.map(([l, v, s]) => '<div class="card">' + l + '<b>' + v + '</b><small>' + s + '</small></div>').join('');
 }
@@ -78,14 +92,15 @@ function chart(M, i0, label) {
     const d = new Date(s[i].ts), hh = +d.toLocaleString('nl-NL', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Europe/Amsterdam' });
     if (span <= 12 ? hh % 2 === 0 : span <= 24 ? hh % 6 === 0 : span <= 48 ? hh % 12 === 0 : hh === 0) ticks.push(i);
   }
-  const tickLabel = i => span <= 24 ? hm(s[i].ts) : span <= 48 ? (hm(s[i].ts) === '00:00' ? weekday(s[i].ts, 'short') : '12u') : weekday(s[i].ts, 'short').slice(0, 2) + ' ' + new Date(s[i].ts).toLocaleDateString('nl-NL', { day: 'numeric', timeZone: 'Europe/Amsterdam' });
+  const tickLabel = i => span <= 24 ? hm(s[i].ts) : span <= 48 ? (hm(s[i].ts) === '00:00' ? weekday(s[i].ts, 'short') : '12:00') : weekday(s[i].ts, 'short').slice(0, 2) + ' ' + new Date(s[i].ts).toLocaleDateString('nl-NL', { day: 'numeric', timeZone: 'Europe/Amsterdam' });
   const every = Math.ceil(ticks.length / 7);
 
   function row(k, title, unit, lines, bars) {
     const y0 = top + k * (RH + GAP) + 22, y1 = y0 + RH - 18;
     const step = Math.max(1, Math.ceil(n / 60)), agg = [];
     if (bars) for (let i = 1; i <= n; i += step) { const grp = s.slice(i, i + step); agg.push({ i, v: grp.reduce((a, x) => a + (bars.f(x) ?? 0), 0), sn: grp.some(x => x.snow > 0 && x.snow * 7 >= (x.pr ?? 0) / 2) }); }
-    const vals = bars ? [0, Math.max(step > 1 ? 4 : 2, ...agg.map(a => a.v))] : lines.flatMap(l => s.map(l.f)).filter(v => v != null);
+    let vals = bars ? [0, Math.max(step > 1 ? 4 : 2, ...agg.map(a => a.v))] : lines.flatMap(l => s.map(l.f)).filter(v => v != null);
+    if (!vals.length) vals = [0, 1]; // model levert deze waarde niet
     let lo = Math.min(...vals), hi = Math.max(...vals);
     if (!bars) { const pad = Math.max(1, (hi - lo) * 0.12); lo = Math.floor(lo - pad); hi = Math.ceil(hi + pad); }
     const Y = v => y1 - (v - lo) / (hi - lo) * (y1 - y0);
@@ -122,7 +137,7 @@ function chart(M, i0, label) {
     '<div class="key"><span><i style="color:' + temp + '"></i>temperatuur</span><span><i class="d" style="color:' + temp + '"></i>voelt als</span>' +
     '<span><i class="b" style="background:' + css('--rain') + '"></i>regen</span><span><i class="b" style="background:' + css('--snow') + '"></i>sneeuw</span>' +
     '<span><i style="color:' + wind + '"></i>wind</span><span><i class="d" style="color:' + wind + '"></i>stoten</span></div>' +
-    '<div class="tip" id="tip" hidden></div>';
+    '<div class="tip" id="tip" hidden></div>' + table(s, span);
 
   // aanraken of zweven: waarden op dat moment
   const box = $('chart'), svg = box.querySelector('svg');
@@ -133,27 +148,41 @@ function chart(M, i0, label) {
     const cr = $('cross'); cr.setAttribute('x1', X(i)); cr.setAttribute('x2', X(i)); cr.setAttribute('visibility', 'visible');
     const tip = $('tip');
     tip.innerHTML = '<b>' + esc(when(x.ts)) + '</b><br>' + r0(x.temp) + ' °C (voelt ' + r0(x.feel) + ')<br>' +
-      (x.snow > 0 ? nl1(x.snow) + ' cm sneeuw' : x.pr >= 0.05 ? nl1(x.pr) + ' mm' : 'droog') + (x.pop != null ? ', kans ' + x.pop + '%' : '') +
+      rainTxt(s[i + 1]) +
       '<br>' + DIR[dirI(x.wd)] + ' ' + bft(x.ws) + ' Bft, stoten ' + r0(x.wg) + ' km/u<br>' + r0(x.p) + ' hPa';
     tip.hidden = false;
     const px = X(i) / W * r.width, tw = tip.offsetWidth;
     tip.style.left = Math.max(0, Math.min(r.width - tw, px - tw / 2)) + 'px';
-    tip.style.top = (px > r.width / 2 ? 30 : 30) + 'px';
+    tip.style.top = '30px';
   };
   const hide = () => { $('tip').hidden = true; $('cross').setAttribute('visibility', 'hidden'); };
   box.onpointermove = show; box.onpointerdown = show; box.onpointerleave = hide;
 }
 
+// neerslag in het uur dat begint op het gekozen moment
+const rainTxt = y => !y ? '' : (y.snow > 0 ? nl1(y.snow) + ' cm sneeuw' : y.pr >= 0.05 ? nl1(y.pr) + ' mm' : 'droog') + ' komend uur' + (y.pop != null ? ' (kans ' + y.pop + '%)' : '');
+
+// Dezelfde cijfers als tabel, voor schermlezers en wie liever getallen leest
+function table(s, span) {
+  const step = span <= 12 ? 1 : span <= 48 ? 3 : 6;
+  let t = '<details class="tbl"><summary>Toon als tabel</summary><table><thead><tr><th>Tijd</th><th>°C</th><th>Neerslag</th><th>Wind</th><th>hPa</th></tr></thead><tbody>';
+  for (let i = 0; i < s.length - 1; i += step) {
+    const x = s[i], grp = s.slice(i + 1, i + 1 + step), pr = grp.reduce((a, y) => a + (y.pr ?? 0), 0);
+    t += '<tr><td>' + esc(when(x.ts)) + '</td><td>' + r0(x.temp) + '</td><td>' + (pr < 0.05 ? '–' : nl1(pr) + ' mm') + '</td><td>' + DIR[dirI(x.wd)] + ' ' + bft(x.ws) + ', ' + r0(x.wg) + '</td><td>' + r0(x.p) + '</td></tr>';
+  }
+  return t + '</tbody></table><p class="tag">Neerslag: opgeteld over ' + (step === 1 ? 'het uur' : 'de ' + step + ' uur') + ' na het tijdstip. Wind: richting, Beaufort, stoten in km/u.</p></details>';
+}
+
 function nowCard(M, i0) {
   const n = M.now, h = M.hours[i0], next = M.hours[i0 + 1] || h, pt = pressureTrend(M.hours, i0);
   const day = M.days.find(d => new Date(d.ts).toDateString() === new Date().toDateString()) || M.days[0];
-  const type = (n.snow ?? 0) > 0 ? 'sneeuw' : (n.showers ?? 0) > (n.rain ?? 0) ? 'bui' : 'regen';
+  const type = (next.snow ?? 0) > 0 ? 'sneeuw' : (next.showers ?? 0) > (next.rain ?? 0) ? 'bui' : 'regen';
   const sunT = s => s == null ? '–' : hm(s * 1000);
   const fb = next.pop; // kans op neerslag in het komende uur
   const rows = [
     ['Temperatuur', r0(n.temp) + ' °C'],
     ['Gevoelstemperatuur', r0(n.feel) + ' °C'],
-    ['Neerslag nu', (n.pr ?? 0) < 0.05 ? 'droog' : nl1(n.pr) + ' mm/u', (n.pr ?? 0) >= 0.05 ? type : ''],
+    ['Neerslag dit uur', (next.pr ?? 0) < 0.05 ? 'droog' : nl1(next.pr) + ' mm', (next.pr ?? 0) >= 0.05 ? type : ''],
     ['Kans op neerslag', fb == null ? 'niet beschikbaar' : fb + '%', 'komend uur'],
     ['Hagel', 'nog niet gekoppeld', 'komt van het KNMI (fase 3)'],
     ['Wind', DIR[dirI(n.wd)] + ' ' + bft(n.ws) + ' Bft', r0(n.ws) + ' km/u, ' + bftWord(bft(n.ws))],
