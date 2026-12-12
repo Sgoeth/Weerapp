@@ -86,6 +86,10 @@ async function verstuur(berichten) {
   for (const b of berichten) await webpush.sendNotification(JSON.parse(sub), JSON.stringify(b), { TTL: 6 * 3600, urgency: 'high' });
 }
 
+if (process.env.TESTMELDING === 'true') {
+  await verstuur([{ title: 'Testmelding weerapp', body: 'Meldingen werken. Je krijgt er een bij een nieuwe of hogere code oranje of rood voor Noord-Holland of Alkmaar.', tag: 'test' }]);
+  process.exit(0);
+}
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop())) {
 let oud = {}; try { oud = JSON.parse(await readFile(new URL('../data/hulp.json', import.meta.url), 'utf8')); } catch { /* eerste keer */ }
 const res = {};
