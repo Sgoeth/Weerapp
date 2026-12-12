@@ -29,41 +29,12 @@ export function ensembleUrl(loc = LOC) {
   });
 }
 
-async function getJson(url) {
-  const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 20000);
-  try {
-    const r = await fetch(url, { signal: ctl.signal });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok || j.error) throw new Error(r.status === 429 ? 'daglimiet van Open-Meteo bereikt' : (j.reason || 'fout ' + r.status));
-    return j;
-  } catch (e) {
-    throw new Error(e.name === 'AbortError' ? 'geen antwoord binnen 20 seconden'
-      : navigator.onLine === false ? 'geen internet'
-      : e instanceof TypeError ? 'geen verbinding met de server' : e.message);
-  } finally { clearTimeout(to); }
-}
-
-const store = {
-  get: k => { try { return JSON.parse(localStorage.getItem('weer:' + k)); } catch { return null; } },
-  set: (k, v) => { try { localStorage.setItem('weer:' + k, JSON.stringify(v)); } catch { /* opslag vol of privé-modus: dan maar zonder */ } }
-};
-
-// Geeft per bron {data, at, error, cached}. Bij een fout tonen we de laatst bewaarde versie.
-async function source(key, url, maxAge, force) {
-  const old = store.get(key);
-  if (old && !force && Date.now() - old.at < maxAge) return { ...old, cached: true };
-  try {
-    const data = await getJson(url);
-    const v = { data, at: Date.now() }; store.set(key, v); return v;
-  } catch (e) {
-    return old ? { ...old, cached: true, error: e.message } : { error: e.message };
-  }
-}
+import { cached } from './net.js';
 
 export async function load(force = false) {
   const [fc, ens] = await Promise.all([
-    source('fc', forecastUrl(), FRESH.fc, force),
-    source('ens', ensembleUrl(), FRESH.ens, force)
+    cached('fc', forecastUrl(), FRESH.fc, force),
+    cached('ens', ensembleUrl(), FRESH.ens, force)
   ]);
   return { fc, ens, model: fc.data ? build(fc.data, ens.data) : null };
 }
