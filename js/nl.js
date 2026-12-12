@@ -34,6 +34,7 @@ export function renderNL(state, extra = {}) {
   chips('hor', HOR, v => v === H, v => { H = v; localStorage.setItem('weer:H', v); renderNL(state, extra); });
   chips('topic', TOPICS, v => v === topic, v => { topic = v; localStorage.setItem('weer:topic', v); renderNL(state, extra); });
   sources(state, extra);
+  warnings(extra.warnings); // ook zonder verwachting tonen
   if (!state?.model) return;
   const M = state.model, i0 = nowIndex(M.hours), label = HOR.find(h => h[1] === H)[0];
   const n = M.now;
@@ -41,7 +42,6 @@ export function renderNL(state, extra = {}) {
   $('nowF').textContent = 'voelt als ' + r0(n.feel) + '°';
   const st = story(M, i0, H, label);
   $('head').textContent = st.head; $('head').classList.remove('skel'); $('talk').textContent = st.text;
-  warnings(extra.warnings);
   dryWindow(M, i0, extra.nowcast);
   tiles(M, i0, label);
   chart(M, i0, label);
@@ -53,10 +53,12 @@ export function renderNL(state, extra = {}) {
 function warnings(w) {
   const el = $('warn');
   if (!w) { el.innerHTML = ''; return; }
-  const act = (w.items || []).filter(x => Date.parse(x.expires) > Date.now());
-  el.innerHTML = act.length
-    ? act.map(x => '<span class="wpill ' + x.level + '">Code ' + x.level + ': ' + esc(x.event.toLowerCase()) + ' · ' + esc(when(Date.parse(x.onset))) + ' tot ' + esc(when(Date.parse(x.expires))) + '</span>').join('')
-    : '';
+  const RANK = { rood: 3, oranje: 2, geel: 1 };
+  const act = (w.items || []).filter(x => Date.parse(x.expires) > Date.now()).sort((a, b) => RANK[b.level] - RANK[a.level] || Date.parse(a.onset) - Date.parse(b.onset));
+  if (!act.length) { el.innerHTML = w.error && !w.items ? '' : '<p class="tag">Geen code geel, oranje of rood voor Noord-Holland.</p>'; return; }
+  el.innerHTML = act.map(x => '<details class="wcard ' + x.level + '"><summary><span class="wpill ' + x.level + '">Code ' + x.level + '</span><b>' + esc(x.event) + '</b> '
+    + (Date.parse(x.onset) <= Date.now() ? 'nu, tot ' + esc(when(Date.parse(x.expires))) : esc(when(Date.parse(x.onset))) + ' tot ' + esc(when(Date.parse(x.expires)))) + '</summary>'
+    + '<p>' + esc(x.text || x.headline || '') + '</p><p class="tag">Gebied: ' + esc(x.area || 'Noord-Holland') + '. Bron: ' + esc(x.sender || 'KNMI') + ' via MeteoAlarm.</p></details>').join('');
 }
 
 // ---------- droogvenster: komende 12 uur, per half uur ----------

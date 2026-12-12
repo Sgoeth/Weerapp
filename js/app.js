@@ -1,5 +1,6 @@
 // Opstart, tabbladen, kleurstand en verversen.
 import { load } from './data.js';
+import { cached } from './net.js';
 import { renderNL, rerenderNL } from './nl.js';
 let nlmap = null;
 
@@ -37,22 +38,44 @@ async function nowcastNL() {
   catch (e) { nc = { data: nc?.data || null, at: nc?.at || Date.now(), error: navigator.onLine ? 'geen verbinding met de server' : 'geen internet' }; }
   return nc;
 }
-const extra = () => nc ? { nowcast: nc.error ? null : nc.data, sources: { knmi: { name: 'Radarverwachting', s: nc, what: 'KNMI-radar, 2 uur vooruit' } } } : {};
+// Waarschuwingen en getijden komen van de hulpstap (data/hulp.json op de eigen site)
+let hulp = null, as = null, asMod = null;
+async function loadHulp(force) {
+  const r = await cached('hulp', 'data/hulp.json', 10 * 60e3, force);
+  hulp = r.data ? r.data : null;
+  if (!hulp && r.error) hulp = { waarschuwingen: { error: 'hulpstap nog niet actief' }, getij: { error: 'hulpstap nog niet actief' } };
+}
+function extra() {
+  const S = {};
+  if (nc) S.knmi = { name: 'Radarverwachting', s: nc, what: 'KNMI-radar, 2 uur vooruit' };
+  const w = hulp?.waarschuwingen, g = hulp?.getij;
+  if (w) S.warn = { name: 'Waarschuwingen', s: w, what: 'KNMI en Rijkswaterstaat via MeteoAlarm' };
+  if (as?.aq) S.aq = { name: 'Luchtkwaliteit en pollen', s: as.aq, what: 'Open-Meteo, CAMS Europa' };
+  if (as?.sea) S.sea = { name: 'Zee bij Egmond', s: as.sea, what: 'Open-Meteo Marine' };
+  if (g) S.tide = { name: 'Getij IJmuiden', s: g, what: 'Rijkswaterstaat' };
+  return { nowcast: nc && !nc.error ? nc.data : null, warnings: w ? { items: w.data, error: w.error } : null, sources: S };
+}
+async function side(force) {
+  await Promise.all([loadHulp(force), (async () => { asMod = asMod || await import('./airsea.js'); as = await asMod.loadAirSea(force); })()]);
+  asMod.renderAirSea(as, hulp?.getij);
+}
 async function refresh(force) {
   const ncP = nowcastNL(); // eerst in de KNMI-wachtrij, vóór de kaartbeelden
+  const sideP = side(force).catch(e => console.error(e));
   state = await load(force);
   if (!nlmap) import('./nlmap.js').then(m => { nlmap = m; m.init(); }).catch(e => console.error(e));
   if (!state.model) {
-    renderNL(state);
+    await sideP; renderNL(state, extra());
     $('head').textContent = 'Geen gegevens';
     $('talk').textContent = 'Er zijn nog geen gegevens bewaard en de bron is niet bereikbaar. Probeer het later opnieuw.';
     return;
   }
   renderNL(state, extra());
-  await ncP; renderNL(state, extra());
+  await Promise.all([ncP, sideP]); renderNL(state, extra());
 }
 
 refresh();
+import('./push.js').then(m => m.renderPush()).catch(e => console.error(e));
 showTab(localStorage.getItem('weer:tab') || 'nl');
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); us?.refresh?.(); } });
 setInterval(() => { if (!document.hidden) refresh(); }, 10 * 60e3);
