@@ -38,18 +38,31 @@ export async function init() {
   const card = $('nlmapCard'); card.hidden = false; card.classList.add('mapcard');
   card.innerHTML = `
    <div class="maphead"><h2>Kaart</h2><div class="row" id="mView"></div></div>
-   <div class="row seg pad" id="mField" aria-label="Kaartlaag"></div>
-   <div class="mapbox"><div id="nlmap" class="mapgl" role="application" aria-label="Weerkaart, sleep en knijp om te bewegen"></div><canvas id="flowc" aria-hidden="true"></canvas>
-    <button class="fsbtn" id="mFull" aria-label="Kaart op volledig scherm">⤢</button><div class="mapmsg" id="mMsg" hidden></div></div>
+   <div class="mapbox ovl"><div id="nlmap" class="mapgl" role="application" aria-label="Weerkaart, sleep en knijp om te bewegen"></div><canvas id="flowc" aria-hidden="true"></canvas>
+    <button class="laybtn" id="mLay" aria-haspopup="dialog" aria-label="Kaartlaag kiezen"></button>
+    <button class="fsbtn r" id="mFull" aria-label="Kaart op volledig scherm">⤢</button><div class="mapmsg" id="mMsg" hidden></div>
+    <div class="mbar" id="mBar"><div id="mLegend"></div>
+     <div class="time"><button id="mPlay" class="play" aria-label="Afspelen">▶</button><input id="mT" type="range" min="0" step="1" aria-label="Tijdstip op de kaart"><span id="mTl"></span></div></div></div>
    <div class="pad">
-    <div id="mLegend"></div><p class="tag" id="mNone" hidden></p>
+    <p class="tag" id="mNone" hidden></p>
     <div id="mRainG"></div>
-    <div class="time"><button id="mPlay">Afspelen</button><input id="mT" type="range" min="0" step="1" aria-label="Tijdstip op de kaart"><span id="mTl"></span></div>
-    <div class="row seg" id="mTog" aria-label="Extra op de kaart"></div>
     <div id="mInfo" class="tag">Tik op de kaart voor alle waarden op die plek.</div>
     <p class="tag" id="mExpl"></p>
     <figure id="mFronts" hidden><a target="_blank" rel="noopener"><img alt="Officiële analysekaart met fronten van de Deutscher Wetterdienst" src=""></a><figcaption class="tag">Fronten en luchtdruk: officiële analyse van de Deutscher Wetterdienst (Quelle: DWD). Driehoekjes: koufront, bolletjes: warmtefront, beide: occlusie. Tik op de kaart om hem groot te openen.</figcaption></figure>
    </div>`;
+  // Lagenkeuze als paneel van onderen; los op body, want de kaart-card maakt 'fixed' anders relatief
+  document.getElementById('mSheet')?.remove();
+  const sh = document.createElement('div'); sh.id = 'mSheet'; sh.className = 'sheetwrap'; sh.hidden = true;
+  sh.innerHTML = '<div class="sheet" role="dialog" aria-modal="true" aria-label="Kaartlaag kiezen"><div class="grab"></div><div class="shead"><h3>Kaartlaag</h3><button id="mClose" aria-label="Sluiten">Klaar</button></div><div id="mSheetBody"></div></div>';
+  document.body.appendChild(sh);
+  const close = () => { sh.hidden = true; document.body.classList.remove('noscroll2'); $('mLay').focus(); };
+  sh.onclick = e => { if (e.target === sh) close(); };
+  $('mClose').onclick = close;
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !sh.hidden) close(); });
+  $('mLay').onclick = () => { sh.hidden = false; document.body.classList.add('noscroll2'); sheet(); $('mClose').focus(); };
+  // Paginatijdbalk weg zolang de kaart in beeld is: anders twee tijdbalken door elkaar
+  new IntersectionObserver(es => document.body.classList.toggle('mapview', es[0].isIntersecting), { threshold: 0.35 }).observe(card.querySelector('.mapbox'));
+  new ResizeObserver(() => card.querySelector('.mapbox').style.setProperty('--ovh', $('mBar').offsetHeight + 16 + 'px')).observe($('mBar'));
   try {
     map = await createMap('nlmap', { center: VIEWS[view][1], zoom: VIEWS[view][2] });
   } catch (e) { $('nlmap').innerHTML = '<p class="status bad" style="padding:16px">De kaart kon niet laden: ' + esc(e.message) + '</p>'; return; }
@@ -73,11 +86,23 @@ function chips(el, items, isOn, click) {
 function controls() {
   $('mNone').hidden = true;
   chips('mView', Object.entries(VIEWS).map(([k, v]) => [v[0], k]), v => v === view, v => { view = v; localStorage.setItem('weer:view', v); map.flyTo({ center: VIEWS[v][1], zoom: VIEWS[v][2], duration: 900 }); controls(); });
-  chips('mField', Object.entries(FIELDS).map(([k, v]) => [v[0], k]), v => v === field, v => setField(v));
-  chips('mTog', [['Isobaren', 'iso'], ['Windstromen', 'flow'], ['Waarden', 'vals'], ['Fronten', 'fronts']], v => !!on[v], v => { on[v] = on[v] ? 0 : 1; localStorage.setItem('weer:toggles', JSON.stringify(on)); controls(); if (v === 'fronts') fronts(); else frame(); });
+  $('mLay').innerHTML = '<span aria-hidden="true">' + ICON[field] + '</span> ' + FIELDS[field][0] + ' <span aria-hidden="true">▾</span>';
+  if (!$('mSheet').hidden) sheet();
   $('mLegend').innerHTML = legendHtml(FIELDS[field][1]) + (field === 'rain' ? '<div class="lg sn">' + SCALES.snow.stops.map(([, c]) => '<i style="background:' + c + '"></i>').join('') + '</div><div class="ax"><span>sneeuw: licht</span><span>zwaar</span></div>' : '');
   rainGraph();
   $('mExpl').innerHTML = '<b>' + FIELDS[field][0] + '</b>. ' + EXPL[field] + (on.iso ? ' <b>H</b> is hogedruk (rustig), <b>L</b> lagedruk (wind en regen); lijnen dicht op elkaar betekent veel wind.' : '');
+}
+
+// ---------- lagenpaneel ----------
+const ICON = { radar: '☂︎', sat: '🛰️', light: 'ϟ', rain: '💧', temp: '🌡️', wind: '➶', gust: '💨', cloud: '☁︎', thunder: '⛈️', vis: '🌫️' };
+const GROUPS = [['Nu gemeten', ['radar', 'sat', 'light']], ['Verwachting', ['rain', 'temp', 'wind', 'gust', 'cloud', 'thunder', 'vis']]];
+const EXTRAS = [['iso', 'Luchtdruk (isobaren)'], ['flow', 'Windstromen'], ['vals', 'Waarden bij plaatsen'], ['fronts', 'Fronten (DWD, onder de kaart)']];
+function sheet() {
+  const b = $('mSheetBody');
+  b.innerHTML = GROUPS.map(([h, ks]) => '<h4>' + h + '</h4><div class="laygrid">' + ks.map(k => '<button data-f="' + k + '" aria-pressed="' + (k === field) + '"><span aria-hidden="true">' + ICON[k] + '</span>' + FIELDS[k][0] + '</button>').join('') + '</div>').join('')
+    + '<h4>Extra op de kaart</h4>' + EXTRAS.map(([k, t]) => '<label class="sw"><span>' + t + '</span><input type="checkbox" role="switch" data-x="' + k + '"' + (on[k] ? ' checked' : '') + '></label>').join('');
+  b.querySelectorAll('[data-f]').forEach(x => x.onclick = () => { setField(x.dataset.f); $('mSheet').hidden = true; document.body.classList.remove('noscroll2'); });
+  b.querySelectorAll('[data-x]').forEach(x => x.onchange = () => { const v = x.dataset.x; on[v] = x.checked ? 1 : 0; localStorage.setItem('weer:toggles', JSON.stringify(on)); controls(); if (v === 'fronts') fronts(); else frame(); });
 }
 
 // ---------- regengrafiek komende 2 uur (KNMI-radarverwachting voor de gekozen plek) ----------
@@ -130,7 +155,9 @@ function rainGraph() {
 function msg(t) { $('mMsg').hidden = !t; $('mMsg').textContent = t || ''; }
 
 async function setField(f) {
-  stop(); field = f; localStorage.setItem('weer:field', f); controls(); pick && info();
+  stop(); field = f; localStorage.setItem('weer:field', f); controls();
+  if (!map) return; // kaart laadt nog: init zet daarna zelf de gekozen laag
+  pick && info();
   clearLayers();
   if (f === 'sat' || f === 'light') {
     const layer = f === 'sat' ? 'mtg_fd:rgb_geocolour' : 'mtg_fd:li_afa', t = await eumTime(layer);
@@ -195,10 +222,10 @@ function label() {
 }
 function play() {
   if (times.length < 2) return; if (ti >= times.length - 1) ti = 0;
-  $('mPlay').textContent = 'Pauze';
+  $('mPlay').textContent = '❚❚'; $('mPlay').setAttribute('aria-label', 'Pauze');
   timer = setInterval(() => { ti++; if (ti >= times.length) { ti = times.length - 1; stop(); return; } $('mT').value = ti; frame(); }, field === 'radar' ? 350 : 500);
 }
-function stop() { clearInterval(timer); timer = null; $('mPlay') && ($('mPlay').textContent = 'Afspelen'); }
+function stop() { clearInterval(timer); timer = null; if ($('mPlay')) { $('mPlay').textContent = '▶'; $('mPlay').setAttribute('aria-label', 'Afspelen'); } }
 
 // ---------- lagen ----------
 const before = () => weatherBefore(map);
@@ -269,7 +296,9 @@ function fieldImage(key, t) {
   // Klassegrenzen iets verzachten (geen trapjes), daarna pas naar een plaatje
   cx.putImageData(im, 0, 0);
   soft.width = W; soft.height = H; const sx = soft.getContext('2d');
-  sx.filter = 'blur(' + Math.max(1, W / 450).toFixed(1) + 'px)'; sx.drawImage(work, 0, 0);
+  // ingezoomd is één rastervak groot op het scherm: verzachten over een deel van dat vak, anders zie je rechte randen
+  const cellPx = W * (g.lons[1] - g.lons[0]) / (e - w);
+  sx.filter = 'blur(' + Math.min(40, Math.max(1, W / 450, cellPx * 0.18)).toFixed(1) + 'px)'; sx.drawImage(work, 0, 0);
   return { url: soft.toDataURL(), coords: corners([w, s, e, n]) };
 }
 
