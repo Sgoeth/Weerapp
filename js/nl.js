@@ -3,6 +3,8 @@ import { story, daySummaries, dayLine, dayWord, pressureTrend, hm, when, weekday
 import { MODEL_NAME } from './data.js';
 
 const $ = id => document.getElementById(id);
+// Kort op de knop (voluit in de kop erboven): zo passen alle 8 knoppen in beeld, even breed
+const SHORT = { 1: '1', 3: '3', 8: '8', 12: '12', 24: '24', 48: '48', 168: '7 dg', 336: '14 dg' };
 export const HOR = [['1 uur', 1], ['3 uur', 3], ['8 uur', 8], ['12 uur', 12], ['24 uur', 24], ['48 uur', 48], ['7 dagen', 168], ['14 dagen', 336]];
 const TOPICS = [['Temperatuur', 'temp'], ['Neerslag', 'rain'], ['Wind', 'wind'], ['Luchtdruk', 'press']];
 const TZ = 'Europe/Amsterdam';
@@ -22,8 +24,8 @@ const fmtVis = m => m == null ? '–' : m >= 10000 ? 'meer dan 10 km' : m >= 100
 
 export function chips(el, items, isOn, click) {
   $(el).innerHTML = '';
-  for (const [label, val] of items) {
-    const b = document.createElement('button'); b.textContent = label; b.setAttribute('aria-pressed', isOn(val));
+  for (const [label, val, aria] of items) {
+    const b = document.createElement('button'); b.textContent = label; if (aria) b.setAttribute('aria-label', aria); b.setAttribute('aria-pressed', isOn(val));
     b.onclick = () => click(val); $(el).appendChild(b);
   }
 }
@@ -31,7 +33,8 @@ export function chips(el, items, isOn, click) {
 let last = null; // { state, extra }
 export function renderNL(state, extra = {}) {
   last = { state, extra };
-  chips('hor', HOR, v => v === H, v => { H = v; localStorage.setItem('weer:H', v); renderNL(state, extra); });
+  $('horL').textContent = 'Vooruitkijken · ' + HOR.find(h => h[1] === H)[0];
+  chips('hor', HOR.map(([l, v]) => [SHORT[v], v, l]), v => v === H, v => { H = v; localStorage.setItem('weer:H', v); renderNL(state, extra); });
   chips('topic', TOPICS, v => v === topic, v => { topic = v; localStorage.setItem('weer:topic', v); renderNL(state, extra); });
   sources(state, extra);
   warnings(extra.warnings); // ook zonder verwachting tonen
@@ -102,14 +105,16 @@ function tiles(M, i0, label) {
     const ds = daySummaries(M).slice(0, H / 24), dd = d => weekday(d.ts, 'short') + ' ' + new Date(d.ts).toLocaleDateString('nl-NL', { day: 'numeric', timeZone: TZ });
     const pick = (f, hi) => ds.reduce((a, b) => (hi ? f(b) > f(a) : f(b) < f(a)) ? b : a);
     const warm = pick(d => d.tmax, 1), cold = pick(d => d.tmin, 0), wet = pick(d => d.pr, 1), windy = pick(d => d.gmax, 1);
+    $('tilesH').textContent = 'Komende ' + label;
     return put([['Warmst', r0(warm.tmax) + '°', dd(warm)], ['Koudst', r0(cold.tmin) + '°', dd(cold)],
       ['Natst', wet.pr < 0.3 ? 'droog' : r0(wet.pr) + ' mm', wet.pr < 0.3 ? '' : dd(wet)], ['Stoten', r0(windy.gmax), 'km/u, ' + dd(windy)]]);
   }
   const a = M.hours[Math.min(M.hours.length - 1, i0 + H)], n = M.hours[i0];
   const win = M.hours.slice(i0 + 1, i0 + H + 1), tot = win.reduce((s, o) => s + (o.pr ?? 0), 0), snow = win.reduce((s, o) => s + (o.snow ?? 0), 0);
   const dp = (a.p ?? 0) - (n.p ?? 0);
-  put([['Over ' + label, r0(a.temp) + '°', 'voelt ' + r0(a.feel) + '°'],
-    ['Neerslag', snow > 0.2 ? nl1(snow) + ' cm' : tot < 0.1 ? 'droog' : nl1(tot) + ' mm', 'tot dan'],
+  $('tilesH').textContent = 'Over ' + label;
+  put([['Temperatuur', r0(a.temp) + '°', 'voelt ' + r0(a.feel) + '°'],
+    ['Neerslag', snow > 0.2 ? nl1(snow) + ' cm' : tot < 0.1 ? 'droog' : nl1(tot) + ' mm', 'tot dan, samen'],
     ['Wind', DIR[dirI(a.wd)] + ' ' + bft(a.ws), 'stoten ' + r0(a.wg)],
     ['Druk', r0(a.p) + (dp > 2 ? '↑' : dp < -2 ? '↓' : '→'), 'hPa']]);
   function put(t) { $('tiles').innerHTML = t.map(([l, v, s]) => '<div class="card">' + l + '<b>' + v + '</b><small>' + s + '</small></div>').join(''); }
@@ -215,6 +220,7 @@ function nowCard(M, i0) {
     ['Zicht', fmtVis(h.vis), h.vis == null ? '' : visWord(h.vis)],
     ['Zon', sunT(day?.sunrise) + '–' + sunT(day?.sunset), 'op en onder']
   ];
+  $('nowLine').innerHTML = [DIR[dirI(n.wd)] + ' ' + bft(n.ws) + ' Bft', 'stoten ' + r0(n.wg) + ' km/u', next.pop == null ? null : 'regenkans ' + next.pop + '%', 'zicht ' + fmtVis(h.vis)].filter(Boolean).map(x => '<span>' + x + '</span>').join('');
   $('nowMain').innerHTML = main.map(([l, v, e]) => '<div>' + l + '<b>' + v + '</b>' + e + '</div>').join('');
   $('now').innerHTML = kv([
     ['Temperatuur', r0(n.temp) + ' °C'], ['Gevoelstemperatuur', r0(n.feel) + ' °C'],

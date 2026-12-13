@@ -18,25 +18,32 @@
 <main>
 <header class="top">
  <div class="tabs" role="tablist" aria-label="Tabblad">
-  <button role="tab" id="t-nl" aria-controls="p-nl" aria-selected="true">Alkmaar</button>
+  <button role="tab" id="t-nl" aria-controls="p-nl" aria-selected="true">Weer</button>
   <button role="tab" id="t-us" aria-controls="p-us" aria-selected="false">Tornado VS</button>
  </div>
  <button id="theme" class="ghost" aria-label="Kleurstand">Auto</button>
 </header>
 
-<!-- ======================= Alkmaar ======================= -->
+<!-- ======================= Weer ======================= -->
 <section id="p-nl" role="tabpanel" aria-labelledby="t-nl" class="panel">
  <div class="row" id="places" aria-label="Plek"></div>
 
  <section class="card hero" aria-live="polite">
   <div class="heroTop"><div><div class="big" id="nowT">–</div><div class="tag" id="nowF"></div></div>
    <div class="heroR"><h1 id="placeName">Alkmaar</h1><p class="status" id="status">Gegevens worden geladen…</p></div></div>
+  <p class="nowline" id="nowLine"></p>
   <div id="warn"></div>
+  <details class="more"><summary>Alle waarden nu</summary><p class="tag">Berekend door de weermodellen, geen meting.</p><div class="mini" id="nowMain"></div><div class="kv" id="now"></div></details>
+ </section>
+
+ <nav class="horw" id="horWrap" aria-label="Vooruitkijken"><span class="horl" id="horL">Vooruitkijken</span><div class="row" id="hor"></div></nav>
+
+ <section class="card talk">
   <h2 id="head" class="skel">Even geduld</h2><p id="talk"></p>
   <div id="dry"></div>
  </section>
 
- <nav class="row" id="hor" aria-label="Vooruitkijken"></nav>
+ <h2 class="tilesh" id="tilesH"></h2>
  <div class="tiles" id="tiles"></div>
 
  <section class="card" id="nlmapCard" hidden><div id="nlmap"></div></section>
@@ -44,10 +51,6 @@
  <section class="card"><h2 id="ct">Verloop</h2>
   <div class="row seg" id="topic" aria-label="Onderwerp grafiek"></div>
   <div class="chart" id="chart"></div></section>
-
- <section class="card"><h2>Nu</h2><p class="tag">Berekend door de weermodellen, geen meting.</p>
-  <div class="mini" id="nowMain"></div>
-  <details class="more"><summary>Alle waarden</summary><div class="kv" id="now"></div></details></section>
 
  <section class="card"><h2>Per dag</h2><div id="days"></div>
   <button class="ghost wide" id="moreDays">Toon 14 dagen</button></section>
