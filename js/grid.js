@@ -4,7 +4,7 @@ import { getJson } from './net.js';
 
 export const REGIONS = {
   nl: { bbox: [3.0, 50.6, 7.6, 53.9], dlon: 0.35, dlat: 0.25, maxAge: 3 * 3600e3, params: { forecast_hours: 48 } },
-  eu: { bbox: [-24, 35, 40, 71], dlon: 4, dlat: 3, maxAge: 6 * 3600e3, params: { forecast_days: 7, temporal_resolution: 'hourly_3' } }
+  eu: { bbox: [-24, 35, 40, 71], dlon: 3, dlat: 2, maxAge: 6 * 3600e3, params: { forecast_days: 7, temporal_resolution: 'hourly_3' } }
 };
 const VARS = ['temperature_2m', 'precipitation', 'snowfall', 'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m', 'cloud_cover', 'pressure_msl', 'visibility', 'cape'];
 const KEY = { temperature_2m: 'temp', precipitation: 'pr', snowfall: 'snow', wind_speed_10m: 'ws', wind_direction_10m: 'wd', wind_gusts_10m: 'wg', cloud_cover: 'cloud', pressure_msl: 'p', visibility: 'vis', cape: 'cape' };
@@ -29,7 +29,9 @@ export async function grid(name, force = false) {
   for (const y of lats) for (const x of lons) { la.push(y); lo.push(x); }
   try {
     const q = new URLSearchParams({ latitude: la.join(','), longitude: lo.join(','), hourly: VARS.join(','), timeformat: 'unixtime', ...r.params });
-    const j = await getJson('https://api.open-meteo.com/v1/forecast?' + q, 45000);
+    const url = 'https://api.open-meteo.com/v1/forecast?' + q;
+    // groot verzoek: bij een afgebroken verbinding één keer opnieuw proberen
+    const j = await getJson(url, 45000).catch(() => new Promise(r => setTimeout(r, 2500)).then(() => getJson(url, 45000)));
     const arr = Array.isArray(j) ? j : [j];
     const packed = { at: Date.now(), lons, lats, time: arr[0].hourly.time, v: {} };
     for (const v of VARS) packed.v[KEY[v]] = arr.map(p => p.hourly[v]);
@@ -44,9 +46,11 @@ export async function grid(name, force = false) {
 // Naar snelle tabellen: v[key][t][j*nx+i]
 function unpack(p) {
   const nx = p.lons.length, ny = p.lats.length, nt = p.time.length, v = {};
+  // Bij stappen van 3 uur is neerslag de som over 3 uur: terug naar per uur, net als in Nederland
+  const per = nt > 1 ? Math.max(1, Math.round((p.time[1] - p.time[0]) / 3600)) : 1;
   for (const k in p.v) {
-    v[k] = [];
-    for (let t = 0; t < nt; t++) { const a = new Float32Array(nx * ny); for (let c = 0; c < nx * ny; c++) a[c] = p.v[k][c]?.[t] ?? NaN; v[k].push(a); }
+    v[k] = []; const d = k === 'pr' || k === 'snow' ? per : 1;
+    for (let t = 0; t < nt; t++) { const a = new Float32Array(nx * ny); for (let c = 0; c < nx * ny; c++) a[c] = (p.v[k][c]?.[t] ?? NaN) / d; v[k].push(a); }
   }
   return { at: p.at, lons: p.lons, lats: p.lats, nx, ny, time: p.time.map(t => t * 1000), v };
 }
@@ -63,6 +67,20 @@ export function sample(g, key, t, lon, lat) {
     return (Math.atan2(mix(u), mix(w)) * 180 / Math.PI + 360) % 360;
   }
   return v00 * (1 - a) * (1 - b) + v10 * a * (1 - b) + v01 * (1 - a) * b + v11 * a * b;
+}
+// Vloeiender variant voor de kleurvlakken: bicubisch (Catmull-Rom), begrensd door de 4 buren.
+// Zo krijg je ronde vormen in plaats van ruiten op het grove raster.
+export function sampleS(g, key, t, lon, lat) {
+  const fx = (lon - g.lons[0]) / (g.lons[1] - g.lons[0]), fy = (lat - g.lats[0]) / (g.lats[1] - g.lats[0]);
+  if (fx < 0 || fy < 0 || fx > g.nx - 1 || fy > g.ny - 1) return NaN;
+  const i = Math.min(g.nx - 2, Math.floor(fx)), j = Math.min(g.ny - 2, Math.floor(fy)), a = fx - i, b = fy - j, A = g.v[key][t];
+  const at = (x, y) => A[Math.max(0, Math.min(g.ny - 1, y)) * g.nx + Math.max(0, Math.min(g.nx - 1, x))];
+  const cr = (p0, p1, p2, p3, u) => p1 + .5 * u * (p2 - p0 + u * (2 * p0 - 5 * p1 + 4 * p2 - p3 + u * (3 * (p1 - p2) + p3 - p0)));
+  const row = y => cr(at(i - 1, y), at(i, y), at(i + 1, y), at(i + 2, y), a);
+  const v = cr(row(j - 1), row(j), row(j + 1), row(j + 2), b);
+  const q = [at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)];
+  if (q.some(isNaN)) return sample(g, key, t, lon, lat);
+  return Math.max(Math.min(...q), Math.min(Math.max(...q), v));
 }
 export const nearestT = (g, ts) => { let k = 0; for (let t = 0; t < g.time.length; t++) if (Math.abs(g.time[t] - ts) < Math.abs(g.time[k] - ts)) k = t; return k; };
 

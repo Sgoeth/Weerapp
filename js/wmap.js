@@ -67,7 +67,7 @@ export async function createMap(el, opt) {
   const map = new ml.Map({ container: el, style: await style(), center: opt.center, zoom: opt.zoom, attributionControl: { compact: true },
     dragRotate: false, pitchWithRotate: false, touchPitch: false, maxZoom: 13, fadeDuration: 0, ...opt.extra });
   map.touchZoomRotate.disableRotation();
-  map.addControl(new ml.NavigationControl({ showCompass: false }), 'top-right');
+  map.addControl(new ml.NavigationControl({ showCompass: false }), 'bottom-right');
   await new Promise(r => map.once('load', r));
   // Bronvermelding ingeklapt starten (i-knopje), anders bedekt die een deel van de kaart
   map.getContainer().querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
@@ -77,7 +77,8 @@ export async function createMap(el, opt) {
 export async function restyle(map, readd) { map.setStyle(await style(), { diff: false }); map.once('style.load', readd); }
 
 // ---------- kleurschalen in duidelijke klassen ----------
-const RAIN = [[0.1, [120, 190, 255, .62]], [0.3, [70, 150, 245, .8]], [1, [30, 105, 230, .9]], [2, [20, 70, 190, .9]], [4, [250, 205, 45, .93]], [8, [245, 135, 25, .95]], [16, [220, 40, 45, .95]], [40, [145, 25, 160, .95]]];
+// Lichte regen bewust doorzichtig: motregen mag de kaart niet wegdrukken.
+const RAIN = [[0.1, [130, 195, 255, .32]], [0.3, [85, 160, 245, .5]], [1, [40, 115, 230, .72]], [2, [25, 80, 200, .85]], [4, [250, 205, 45, .93]], [8, [245, 135, 25, .95]], [16, [220, 40, 45, .95]], [40, [145, 25, 160, .95]]];
 const L = Math.log;
 // mm per uur → [r, g, b, a 0-255], vloeiend op een logschaal
 export function rainRGBA(mm) {
@@ -93,8 +94,8 @@ export const SCALES = {
   // Vloeiende regenschaal (log): lichtblauw → donkerblauw → geel → oranje → rood → paars. Gebruikt voor radar én model.
   rain: { unit: 'mm per uur', smooth: true, stops: RAIN.map(([v, c]) => [v, 'rgba(' + c.join(',') + ')']), labels: [[0.1, '0,1'], [1, '1'], [4, '4'], [16, '16'], [40, '40']] },
   snow: { stops: [[0.05, '#f3c9f3'], [0.3, '#d98ad9'], [1, '#b04fc0'], [3, '#7a1f8f']] },
-  wind: { unit: 'km/u (Beaufort-grenzen)', stops: [[0, 'rgba(230,245,243,.15)'], [12, '#bfe8d0'], [20, '#86d0a0'], [29, '#46ad64'], [39, '#f2d33a'], [50, '#f39c34'], [62, '#e0552f'], [75, '#c4213b'], [89, '#8b1fa2'], [103, '#4b0f6b']], labels: ['3 Bft', '5', '7', '9', '11'] },
-  gust: { unit: 'km/u', stops: [[0, 'rgba(230,245,243,.15)'], [30, '#bfe8d0'], [40, '#86d0a0'], [50, '#f2d33a'], [62, '#f39c34'], [75, '#e0552f'], [90, '#c4213b'], [100, '#8b1fa2'], [120, '#4b0f6b']], labels: ['30', '60', '90', '120 km/u'] },
+  wind: { unit: 'km/u (Beaufort-grenzen)', stops: [[0, 'rgba(230,245,243,.1)'], [12, 'rgba(191,232,208,.5)'], [20, 'rgba(134,208,160,.78)'], [29, '#46ad64'], [39, '#f2d33a'], [50, '#f39c34'], [62, '#e0552f'], [75, '#c4213b'], [89, '#8b1fa2'], [103, '#4b0f6b']], labels: ['3 Bft', '5', '7', '9', '11'] },
+  gust: { unit: 'km/u', stops: [[0, 'rgba(230,245,243,.1)'], [30, 'rgba(191,232,208,.5)'], [40, 'rgba(134,208,160,.78)'], [50, '#f2d33a'], [62, '#f39c34'], [75, '#e0552f'], [90, '#c4213b'], [100, '#8b1fa2'], [120, '#4b0f6b']], labels: ['30', '60', '90', '120 km/u'] },
   temp: { unit: '°C', stops: [[-15, '#3b1d8f'], [-10, '#5b3cc4'], [-5, '#3d6fe0'], [0, '#6fb1f2'], [5, '#8fd6cf'], [10, '#a8e08a'], [15, '#f2e35a'], [20, '#f5a63a'], [25, '#e8602c'], [30, '#c4213b'], [35, '#7a0f3a']], labels: ['-15', '0', '15', '30 °C'] },
   cloud: { unit: '% bedekt', stops: [[10, 'rgba(255,255,255,.12)'], [30, 'rgba(235,238,242,.35)'], [60, 'rgba(215,220,228,.58)'], [85, 'rgba(190,197,207,.75)'], [97, 'rgba(165,172,184,.85)']], labels: ['helder', 'half', 'dicht'] },
   thunder: { unit: 'kans op onweer', stops: [[1, '#f9e79f'], [2, '#f5c242'], [3, '#f08a1c'], [4, '#d0362f'], [5, '#8b1fa2']], labels: ['klein', 'matig', 'groot'] },

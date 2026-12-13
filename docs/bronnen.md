@@ -14,7 +14,7 @@ Getest op 12 december 2026 met echte aanvragen vanuit de werkomgeving. "CORS" be
 | Rijkswaterstaat DD-API 2.0 (`ddapi20-waterwebservices.rijkswaterstaat.nl`) | hoog- en laagwater IJmuiden buitenhaven (WATHTE, GETETBRKD2, astronomisch) | ja | nee | **nee** | open data |
 | RainViewer | reserve: afgelopen radar | ja | nee | ja | alleen afgelopen beelden, beperkt inzoomen |
 
-\* Open-Meteo gaf vandaag in de werkomgeving "daglimiet bereikt", omdat dit IP-adres gedeeld wordt. Op Roys eigen telefoon speelt dat niet. Test volgt na de reset om 01:00.
+\* Open-Meteo gaf op 12 december in de werkomgeving "daglimiet bereikt", omdat dit IP-adres gedeeld wordt. Op een eigen telefoon speelt dat niet. Op 13 december opnieuw getest: verwachting, ensemble, het raster voor Nederland en Europa en HRRR (VS) werken.
 
 ## Wat dit betekent voor de bouw
 
@@ -24,3 +24,10 @@ Drie dingen kan de app niet rechtstreeks ophalen: MeteoAlarm (geen CORS), Rijksw
 2. **Cloudflare Worker**: klein gratis tussenstation dat direct doorgeeft. Sneller, maar dan is een extra account nodig.
 
 Bliksem kan zonder hulpstap via EUMETSAT (MTG Lightning Imager). Radar via de anonieme KNMI-kaartendienst; de app vraagt dan één beeld per tijdstap (niet per tegel) om binnen 1 aanvraag per seconde te blijven.
+
+## Oplossingen die de app zelf kiest
+
+- **Radar wint de eerste 2 uur.** Het weerpraatje gebruikt voor de komende 2 uur de KNMI-radarverwachting, net als de droogbalk en de regengrafiek. Daarna volgt het de modellen. Zo zegt de app niet "het regent" als de radar droog ziet.
+- **KNMI weigert of is traag:** de radarkaart valt terug op RainViewer (alleen afgelopen beelden) en zegt dat erbij. Na een weigering 15 minuten niet opnieuw proberen bij KNMI.
+- **Raster van Open-Meteo:** één groot verzoek per gebied (Nederland elke 3 uur, Europa elke 6 uur). Bij een afgebroken verbinding één keer opnieuw. In Europa zit het raster om de 3 graden lengte en 2 graden breedte; de neerslag komt daar per 3 uur binnen en de app rekent die om naar per uur.
+- **Kleurvlakken:** bicubisch tussen de rasterpunten en licht verzacht, zodat er geen blokken of ruiten ontstaan. Lichte regen en weinig wind zijn bijna doorzichtig, zodat de kaart eronder zichtbaar blijft.

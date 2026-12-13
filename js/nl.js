@@ -40,7 +40,7 @@ export function renderNL(state, extra = {}) {
   const n = M.now;
   $('nowT').textContent = r0(n.temp) + '°';
   $('nowF').textContent = 'voelt als ' + r0(n.feel) + '°';
-  const st = story(M, i0, H, label);
+  const st = story(M, i0, H, label, extra.nowcast);
   $('head').textContent = st.head; $('head').classList.remove('skel'); $('talk').textContent = st.text;
   dryWindow(M, i0, extra.nowcast);
   tiles(M, i0, label);
@@ -237,7 +237,7 @@ function daysCard(M) {
   const ds = daySummaries(M), shown = allDays ? ds : ds.slice(0, 7);
   $('days').innerHTML = shown.map((d, k) => {
     const lbl = dayLabel(d.ts), dl = lbl === 'vandaag' ? 'Vandaag' : lbl === 'morgen' ? 'Morgen' : weekday(d.ts, 'short') + ' ' + new Date(d.ts).toLocaleDateString('nl-NL', { day: 'numeric', timeZone: TZ });
-    const mm = d.snow > 0.2 ? nl1(d.snow) + ' cm' : d.pr >= 0.3 ? r0(d.pr) + ' mm' : '';
+    const mm = d.snow > 0.2 ? nl1(d.snow) + ' cm' : d.pr >= 0.3 ? (d.pr < 1 ? nl1(d.pr) : r0(d.pr)) + ' mm' : '';
     const open = openDay === d.key;
     return '<button class="dayrow" data-k="' + d.key + '" aria-expanded="' + open + '"><span class="dn">' + dl + '</span><span class="w">' + dayWord(d) + '</span><span class="tt">' + r0(d.tmin) + ' / ' + r0(d.tmax) + '°</span><span class="mm">' + mm + '</span><span class="dot ' + d.cert + '" title="zekerheid: ' + d.cert + '"></span></button>' +
       (open ? '<div class="daydet">' + esc(dayLine(d)) + '<br>Zekerheid <b>' + d.cert + '</b>: ' + esc(d.why) + '.' + modelTable(d) + '</div>' : '');

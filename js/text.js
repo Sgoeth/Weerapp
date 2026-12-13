@@ -55,10 +55,24 @@ export function pressureTrend(hours, i) {
 }
 
 // ---------- weerpraatje ----------
+// Zin over de komende 2 uur uit de KNMI-radarverwachting (stappen van 5 minuten). Geeft null zonder radar.
+function radarSentence(nc) {
+  nc = (nc || []).filter(x => x.ts >= Date.now() - 5 * 60e3 && x.mm != null); // oude radarbeelden tellen niet mee
+  if (nc.length < 12) return null;
+  const isWet = x => x.mm >= 0.1, end = nc[nc.length - 1].ts, now = nc.slice(0, 3).some(isWet);
+  const hhmm = ts => new Date(ts).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Amsterdam' });
+  const peak = Math.max(...nc.map(x => x.mm)), word = intensity(peak) + 'regen';
+  if (now) {
+    const k = nc.findIndex((x, i) => i > 2 && !isWet(x) && nc.slice(i, i + 3).every(y => !isWet(y)));
+    return { wet: true, end, text: 'Nu valt er ' + word + (k > 0 ? '. Volgens de radar is het rond ' + hhmm(nc[k].ts) + ' droog.' : ', en volgens de radar houdt dat de komende 2 uur aan.') };
+  }
+  const f = nc.find(isWet);
+  return { wet: !!f, end, text: f ? 'Volgens de radar droog tot ongeveer ' + hhmm(f.ts) + ', dan ' + word + '.' : 'Volgens de radar blijft het de komende 2 uur droog.' };
+}
 // Let op: de neerslag bij uur k is gevallen in het uur vóór k (zo levert Open-Meteo het).
 const period = (H, label) => H === 1 ? 'het komende uur' : 'de komende ' + label;
 const cap = t => t[0].toUpperCase() + t.slice(1);
-export function story(model, i0, H, label) {
+export function story(model, i0, H, label, nc) {
   const hrs = model.hours, win = hrs.slice(i0, i0 + Math.max(H, 1) + 1);
   if (H >= 168) return storyDays(model, i0, H, label);
 
@@ -86,7 +100,13 @@ export function story(model, i0, H, label) {
   // neerslag in de tijd
   // rn[k] is de neerslag in het uur dat begint op win[k].ts
   const rn = win.slice(1), wetIdx = rn.map((o, k) => wet(o) ? k : -1).filter(k => k >= 0);
-  if (!wetIdx.length) {
+  const rs = radarSentence(nc);
+  if (rs) {
+    // De eerste 2 uur weet de KNMI-radar het beter dan een model; daarna geeft het model de trend.
+    s.push(rs.text);
+    const later = rn.filter(o => o.ts - 3600e3 >= rs.end && wet(o));
+    if (H > 2 && later.length) s.push('Daarna geven de modellen ' + (rs.wet ? 'nog ' : '') + intensity(max(later, o => o.pr)) + kind + ', vooral ' + about(later[0].ts - 3600e3) + '.');
+  } else if (!wetIdx.length) {
     s.push(cap(period(H, label)) + ' blijft het droog' + (popMax >= 30 ? ', al is er ' + popMax + '% kans op een bui.' : '.'));
   } else if (wetIdx[0] === 0) {
     const dry = rn.findIndex((o, k) => k > 0 && !wet(o) && (!rn[k + 1] || !wet(rn[k + 1])));
