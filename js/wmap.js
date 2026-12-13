@@ -97,7 +97,7 @@ export const SCALES = {
   wind: { unit: 'km/u (Beaufort-grenzen)', stops: [[0, 'rgba(230,245,243,.1)'], [12, 'rgba(191,232,208,.5)'], [20, 'rgba(134,208,160,.78)'], [29, '#46ad64'], [39, '#f2d33a'], [50, '#f39c34'], [62, '#e0552f'], [75, '#c4213b'], [89, '#8b1fa2'], [103, '#4b0f6b']], labels: ['3 Bft', '5', '7', '9', '11'] },
   gust: { unit: 'km/u', stops: [[0, 'rgba(230,245,243,.1)'], [30, 'rgba(191,232,208,.5)'], [40, 'rgba(134,208,160,.78)'], [50, '#f2d33a'], [62, '#f39c34'], [75, '#e0552f'], [90, '#c4213b'], [100, '#8b1fa2'], [120, '#4b0f6b']], labels: ['30', '60', '90', '120 km/u'] },
   temp: { unit: '°C', stops: [[-15, '#3b1d8f'], [-10, '#5b3cc4'], [-5, '#3d6fe0'], [0, '#6fb1f2'], [5, '#8fd6cf'], [10, '#a8e08a'], [15, '#f2e35a'], [20, '#f5a63a'], [25, '#e8602c'], [30, '#c4213b'], [35, '#7a0f3a']], labels: ['-15', '0', '15', '30 °C'] },
-  cloud: { unit: '% bedekt', stops: [[10, 'rgba(255,255,255,.12)'], [30, 'rgba(235,238,242,.35)'], [60, 'rgba(215,220,228,.58)'], [85, 'rgba(190,197,207,.75)'], [97, 'rgba(165,172,184,.85)']], labels: ['helder', 'half', 'dicht'] },
+  cloud: { unit: 'dikte van de bewolking', grad: () => isDark() ? 'linear-gradient(90deg,rgba(232,238,244,.05),rgba(232,238,244,.45),rgba(232,238,244,.95))' : 'linear-gradient(90deg,rgba(96,110,128,.05),rgba(96,110,128,.4),rgba(96,110,128,.8))', labels: ['helder', 'dunne sluier', 'dik en grijs'] },
   thunder: { unit: 'kans op onweer', stops: [[1, '#f9e79f'], [2, '#f5c242'], [3, '#f08a1c'], [4, '#d0362f'], [5, '#8b1fa2']], labels: ['klein', 'matig', 'groot'] },
   vis: { unit: 'zicht', stops: [[0, 'rgba(105,110,122,.9)'], [200, 'rgba(140,145,156,.8)'], [1000, 'rgba(175,180,190,.65)'], [3000, 'rgba(205,208,215,.45)'], [5000, 'rgba(225,228,232,0)']], labels: ['<200 m', '1 km', '5 km'] }
 };
@@ -106,6 +106,7 @@ export const css2rgba = c => { const p = parse(c); return p ? [p[0], p[1], p[2],
 export function classColor(stops, v) { let c = null; for (const [t, col] of stops) if (v >= t) c = col; return c; }
 export function legendHtml(key) {
   const s = SCALES[key]; if (!s) return '';
+  if (s.grad) return '<div class="lgu">' + s.unit + '</div><div class="lg" style="background:' + s.grad() + '"></div><div class="ax">' + s.labels.map(l => '<span>' + l + '</span>').join('') + '</div>';
   if (s.smooth) { // vloeiende balk op logschaal
     const lo = L(s.stops[0][0]), hi = L(s.stops[s.stops.length - 1][0]), pos = v => ((L(v) - lo) / (hi - lo) * 100).toFixed(1);
     return '<div class="lgu">' + s.unit + '</div><div class="lg" style="background:linear-gradient(90deg,' + s.stops.map(([v, c]) => c + ' ' + pos(v) + '%').join(',') + ')"></div>'

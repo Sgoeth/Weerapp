@@ -6,8 +6,8 @@ export const REGIONS = {
   nl: { bbox: [3.0, 50.6, 7.6, 53.9], dlon: 0.35, dlat: 0.25, maxAge: 3 * 3600e3, params: { forecast_hours: 48 } },
   eu: { bbox: [-24, 35, 40, 71], dlon: 3, dlat: 2, maxAge: 6 * 3600e3, params: { forecast_days: 7, temporal_resolution: 'hourly_3' } }
 };
-const VARS = ['temperature_2m', 'precipitation', 'snowfall', 'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m', 'cloud_cover', 'pressure_msl', 'visibility', 'cape'];
-const KEY = { temperature_2m: 'temp', precipitation: 'pr', snowfall: 'snow', wind_speed_10m: 'ws', wind_direction_10m: 'wd', wind_gusts_10m: 'wg', cloud_cover: 'cloud', pressure_msl: 'p', visibility: 'vis', cape: 'cape' };
+const VARS = ['temperature_2m', 'precipitation', 'snowfall', 'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m', 'cloud_cover', 'cloud_cover_low', 'cloud_cover_mid', 'cloud_cover_high', 'pressure_msl', 'visibility', 'cape'];
+const KEY = { temperature_2m: 'temp', precipitation: 'pr', snowfall: 'snow', wind_speed_10m: 'ws', wind_direction_10m: 'wd', wind_gusts_10m: 'wg', cloud_cover: 'cloud', cloud_cover_low: 'cl', cloud_cover_mid: 'cm', cloud_cover_high: 'ch', pressure_msl: 'p', visibility: 'vis', cape: 'cape' };
 
 function axes(r) {
   const [w, s, e, n] = r.bbox, lons = [], lats = [];

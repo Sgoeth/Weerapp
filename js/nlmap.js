@@ -17,7 +17,7 @@ const EXPL = {
   wind: 'Gemiddelde wind. De kleurgrenzen zijn de Beaufort-klassen. De bewegende lijntjes tonen de richting.',
   gust: 'Windstoten: korte uithalen. Vanaf 75 km/u (rood) geeft het KNMI meestal code geel.',
   temp: 'Temperatuur op 2 meter. Kijk wat er achter een front binnenkomt.',
-  cloud: 'Hoe witter, hoe dichter het wolkendek.',
+  cloud: 'Hoe dikker de kleur, hoe dikker de bewolking. Lage, grijze bewolking telt zwaar; hoge, dunne sluierbewolking (waar de zon vaak nog doorheen komt) licht. Zo zie je fronten en opklaringen.',
   thunder: 'Kans op onweer, uit de energie in de lucht (CAPE) waar het regent.',
   vis: 'Grijs is mist of slecht zicht, vaak in rustig weer bij hoge druk.',
   sat: 'Satellietbeeld van EUMETSAT (MTG): overdag in echte kleuren, \'s nachts infrarood.',
@@ -183,7 +183,7 @@ async function loadGrid(quiet) {
 }
 
 // Modellagen doorschijnend, zodat kust, wegen en plaatsen zichtbaar blijven
-const FIELD_OP = { rain: .55, wind: .5, gust: .5, temp: .5, cloud: .8, thunder: .6, vis: .75 };
+const FIELD_OP = { rain: .55, wind: .5, gust: .5, temp: .5, cloud: .85, thunder: .6, vis: .75 };
 let knmiDown = 0; // tijdstip waarop KNMI weigerde (limiet); dan 15 minuten de reserve gebruiken
 async function rainviewer(where) {
   const j = await (await fetch('https://api.rainviewer.com/public/weather-maps.json')).json();
@@ -223,9 +223,18 @@ function label() {
 function play() {
   if (times.length < 2) return; if (ti >= times.length - 1) ti = 0;
   $('mPlay').textContent = '❚❚'; $('mPlay').setAttribute('aria-label', 'Pauze');
-  timer = setInterval(() => { ti++; if (ti >= times.length) { ti = times.length - 1; stop(); return; } $('mT').value = ti; frame(); }, field === 'radar' ? 350 : 500);
+  // Stap voor stap: de volgende stap begint pas als het beeld er staat, in een vast tempo
+  const pace = field === 'radar' ? 400 : 700, run = timer = {};
+  const step = async () => {
+    if (timer !== run) return;
+    ti++; if (ti >= times.length) { ti = times.length - 1; stop(); return; }
+    $('mT').value = ti; const t0 = performance.now();
+    await frame();
+    if (timer === run) run.id = setTimeout(step, Math.max(60, pace - (performance.now() - t0)));
+  };
+  run.id = setTimeout(step, 0);
 }
-function stop() { clearInterval(timer); timer = null; if ($('mPlay')) { $('mPlay').textContent = '▶'; $('mPlay').setAttribute('aria-label', 'Afspelen'); } }
+function stop() { if (timer) clearTimeout(timer.id); timer = null; if ($('mPlay')) { $('mPlay').textContent = '▶'; $('mPlay').setAttribute('aria-label', 'Afspelen'); } }
 
 // ---------- lagen ----------
 const before = () => weatherBefore(map);
@@ -255,18 +264,37 @@ function showImage(url, coords, op = .85) {
       map.addSource(id, { type: 'image', url, coordinates: coords });
       map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-opacity': id === 'fA' ? op : 0, 'raster-opacity-transition': fade, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, before());
     }
-    imgState.cur = 'fA'; return;
+    imgState.cur = 'fA'; return Promise.resolve();
   }
-  const nxt = imgState.cur === 'fA' ? 'fB' : 'fA';
-  map.getSource(nxt).updateImage({ url, coordinates: coords });
-  map.setPaintProperty(nxt, 'raster-opacity-transition', fade); map.setPaintProperty(imgState.cur, 'raster-opacity-transition', fade);
-  map.setPaintProperty(nxt, 'raster-opacity', op); map.setPaintProperty(imgState.cur, 'raster-opacity', 0);
-  imgState.cur = nxt;
+  // Pas wisselen als het nieuwe plaatje echt in de kaart staat; anders zie je op een trage telefoon niets veranderen
+  const nxt = imgState.cur === 'fA' ? 'fB' : 'fA', st = imgState, my = ++imgSeq;
+  return new Promise(ok => {
+    let done = false;
+    const swap = () => {
+      if (done) return; done = true; map.off('data', onData); clearTimeout(to);
+      if (my !== imgSeq || st !== imgState || !map.getLayer(nxt)) return ok(); // inmiddels een nieuwer beeld of een andere laag
+      map.setPaintProperty(nxt, 'raster-opacity-transition', fade); map.setPaintProperty(st.cur, 'raster-opacity-transition', fade);
+      map.setPaintProperty(nxt, 'raster-opacity', op); map.setPaintProperty(st.cur, 'raster-opacity', 0);
+      st.cur = nxt; ok();
+    };
+    const onData = e => { if (e.sourceId === nxt && e.dataType === 'source') requestAnimationFrame(swap); };
+    const to = setTimeout(swap, 2500);
+    map.on('data', onData);
+    map.getSource(nxt).updateImage({ url, coordinates: coords });
+  });
 }
+let imgSeq = 0;
 const corners = ([w, s, e, n]) => [[w, n], [e, n], [e, s], [w, s]];
 
 // Modelveld als plaatje in Mercator (anders klopt de breedtegraad niet over Europa)
 const work = document.createElement('canvas'), soft = document.createElement('canvas');
+// Wolkendikte: lage bewolking telt vol, middelhoge voor 80%, hoge (dunne sluier) voor 35%. Vloeiend, geen klassen.
+function cloudRGBA(g, t, lon, lat) {
+  const has = g.v.cl, d = has ? Math.max(sampleS(g, 'cl', t, lon, lat), sampleS(g, 'cm', t, lon, lat) * .8, sampleS(g, 'ch', t, lon, lat) * .35) : sampleS(g, 'cloud', t, lon, lat) * .8;
+  if (!(d > 8)) return [0, 0, 0, 0];
+  const f = Math.min(1, (d - 8) / 92), a = Math.pow(f, .9) * 235;
+  return isDark() ? [232, 238, 244, a] : [96, 110, 128, a * .8];
+}
 function fieldImage(key, t) {
   // Alleen het zichtbare stuk, op schermresolutie: zo blijft het scherp, ook ingezoomd.
   const g = G, gw = g.lons[0], gs = g.lats[0], ge = g.lons[g.nx - 1], gn = g.lats[g.ny - 1];
@@ -276,7 +304,7 @@ function fieldImage(key, t) {
   if (!(e > w && n > s)) return null;
   const my = l => Math.log(Math.tan((90 + l) * Math.PI / 360)), y0 = my(s), y1 = my(n);
   const cw = map.getContainer().clientWidth * (1 + 2 * pad) * (e - w) / (be - bw + 2 * dx);
-  const W = Math.round(Math.min(900, Math.max(200, cw * Math.min(1.5, devicePixelRatio || 1)))), H = Math.max(2, Math.round(W * (y1 - y0) / ((e - w) * Math.PI / 180)));
+  const W = Math.round(Math.min(720, Math.max(200, cw * Math.min(1.5, devicePixelRatio || 1)))), H = Math.max(2, Math.round(W * (y1 - y0) / ((e - w) * Math.PI / 180)));
   work.width = W; work.height = H; const cx = work.getContext('2d'), im = cx.createImageData(W, H);
   const sc = SCALES[FIELDS[field][1]], cache = new Map();
   const col = c => { if (!cache.has(c)) cache.set(c, css2rgba(c)); return cache.get(c); };
@@ -287,6 +315,7 @@ function fieldImage(key, t) {
       let c = null;
       if (field === 'rain') { const pr = sampleS(g, 'pr', t, lon, lat), sn = sampleS(g, 'snow', t, lon, lat); if (sn > 0.05 && sn * 7 >= pr * .5) c = classColor(SCALES.snow.stops, sn); else { const v = rainRGBA(pr); if (v[3]) im.data.set(v, (py * W + px) * 4); } }
       else if (field === 'thunder') { const cape = sampleS(g, 'cape', t, lon, lat), pr = sampleS(g, 'pr', t, lon, lat); const lvl = pr < 0.2 ? 0 : cape >= 2500 ? 5 : cape >= 1500 ? 4 : cape >= 800 ? 3 : cape >= 300 ? 2 : cape >= 100 ? 1 : 0; c = classColor(sc.stops, lvl); }
+      else if (field === 'cloud') { const v = cloudRGBA(g, t, lon, lat); if (v[3]) im.data.set(v, (py * W + px) * 4); }
       else c = classColor(sc.stops, sampleS(g, { wind: 'ws', gust: 'wg', temp: 'temp', cloud: 'cloud', vis: 'vis' }[field], t, lon, lat));
       if (c) im.data.set(col(c), (py * W + px) * 4);
     }
@@ -303,14 +332,15 @@ function fieldImage(key, t) {
 }
 
 function frame() {
-  if (!map) return;
+  if (!map) return Promise.resolve();
+  let shown = Promise.resolve();
   $('mTl').textContent = label();
   const ts = times[ti] ?? Date.now();
   if (field === 'radar' && radar) {
     const f = radar.frames[ti];
     if (radar.src === 'KNMI') {
       const want = ti;
-      recolor(f.url).then(u => { if (field === 'radar' && ti === want) showImage(u, corners(radar.bbox), 1); })
+      shown = recolor(f.url).then(u => { if (field === 'radar' && ti === want) return showImage(u, corners(radar.bbox), 1); })
         .catch(() => { if (field === 'radar' && radar?.src === 'KNMI' && ti === want) { knmiDown = Date.now(); loadRadar(); } }); // KNMI weigert: over op de reserve
     }
     else {
@@ -318,10 +348,18 @@ function frame() {
       map.addSource('rv', { type: 'raster', tiles: [f.tiles], tileSize: 256, maxzoom: 7, attribution: 'RainViewer' });
       map.addLayer({ id: 'rv', type: 'raster', source: 'rv', paint: { 'raster-opacity': .85, 'raster-fade-duration': 0 } }, before());
     }
-  } else if (G && FIELDS[field][1]) { const im = fieldImage(FIELDS[field][1], nearestT(G, ts)); if (im) showImage(im.url, im.coords, FIELD_OP[field] ?? .6); }
+  } else if (G && FIELDS[field][1]) { const im = fieldFrame(nearestT(G, ts)); if (im) shown = showImage(im.url, im.coords, FIELD_OP[field] ?? .6); }
   overlays(ts);
   if (field === 'radar') { const c = $('mRainG')?.querySelector('.cur'); const cur = radar?.frames?.[ti]?.ts; if (c || cur) rainGraph(); }
   if (pick) info();
+  return shown;
+}
+// Berekende kleurvlakken bewaren: terugspoelen en opnieuw afspelen hoeft dan niet opnieuw te rekenen
+const frameCache = new Map();
+function fieldFrame(t) {
+  const b = map.getBounds(), k = [field, G.at, region, t, isDark(), ...[b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(v => v.toFixed(2))].join('|');
+  if (!frameCache.has(k)) { if (frameCache.size > 60) frameCache.delete(frameCache.keys().next().value); frameCache.set(k, fieldImage(FIELDS[field][1], t)); }
+  return frameCache.get(k);
 }
 
 // Isobaren, H/L, waarden bij plaatsen
@@ -345,7 +383,7 @@ function valuePoints(t) {
   return { type: 'FeatureCollection', features: G ? CITIES.map(([n, lo, la, prio]) => {
     const v = k => sample(G, k, t, lo, la); if (isNaN(v('temp'))) return null;
     const txt = { rain: v('pr') >= 0.1 ? nl1(v('pr')) + ' mm/u' : '', radar: r0(v('temp')) + '°', wind: DIR[dirI(v('wd'))] + ' ' + bft(v('ws')), gust: r0(v('wg')) + ' km/u', temp: r0(v('temp')) + '°',
-      cloud: r0(v('cloud')) + '%', thunder: v('cape') >= 100 && v('pr') >= .2 ? 'kans' : '', vis: v('vis') < 10000 ? nl1(v('vis') / 1000) + ' km' : '10+ km', sat: r0(v('temp')) + '°', light: r0(v('temp')) + '°' }[field];
+      cloud: r0(v('cloud')) + '%' + (G.v.cl && v('cloud') >= 50 && v('cl') < 20 && v('cm') < 30 ? ' sluier' : ''), thunder: v('cape') >= 100 && v('pr') >= .2 ? 'kans' : '', vis: v('vis') < 10000 ? nl1(v('vis') / 1000) + ' km' : '10+ km', sat: r0(v('temp')) + '°', light: r0(v('temp')) + '°' }[field];
     // alleen tonen waar iets te melden is (geen 'droog' over de hele kaart)
     return txt ? { type: 'Feature', properties: { txt, prio }, geometry: { type: 'Point', coordinates: [lo, la] } } : null;
   }).filter(Boolean) : [] };
@@ -364,8 +402,8 @@ function info() {
   const cape = v('cape'), pr = v('pr'), sn = v('snow'), vis = v('vis');
   const rows = [['Temperatuur', r0(v('temp')) + ' °C'], [sn > 0.05 ? 'Sneeuw' : 'Neerslag', sn > 0.05 ? nl1(sn) + ' cm/u' : pr >= 0.05 ? nl1(pr) + ' mm/u' : 'droog'],
     ['Wind', DIR[dirI(v('wd'))] + ' ' + bft(v('ws')) + ' Bft, ' + r0(v('ws')) + ' km/u'], ['Windstoten', r0(v('wg')) + ' km/u'], ['Luchtdruk', r0(v('p')) + ' hPa'],
-    ['Bewolking', r0(v('cloud')) + '%'], ['Zicht', vis >= 10000 ? 'meer dan 10 km' : vis >= 1000 ? nl1(vis / 1000) + ' km' : r0(vis / 10) * 10 + ' m'], ['Onweer', pr >= .2 && cape >= 300 ? 'kans (CAPE ' + r0(cape) + ')' : cape >= 100 && pr >= .2 ? 'klein' : 'geen']];
-  $('mInfo').innerHTML = '<b>' + nl1(pick[1]) + '° N, ' + nl1(pick[0]) + '° O · ' + esc(when(G.time[t])) + '</b><div class="kv">' + rows.map(([l, x]) => '<div><span>' + l + '</span><b>' + x + '</b></div>').join('') + '</div><span class="tag">Uit het modelraster van Open-Meteo, afgerond op de dichtstbijzijnde rasterpunten.</span>';
+    ['Bewolking', r0(v('cloud')) + '%', G?.v.cl ? 'laag ' + r0(v('cl')) + '%, middel ' + r0(v('cm')) + '%, hoog ' + r0(v('ch')) + '%' : ''], ['Zicht', vis >= 10000 ? 'meer dan 10 km' : vis >= 1000 ? nl1(vis / 1000) + ' km' : r0(vis / 10) * 10 + ' m'], ['Onweer', pr >= .2 && cape >= 300 ? 'kans (CAPE ' + r0(cape) + ')' : cape >= 100 && pr >= .2 ? 'klein' : 'geen']];
+  $('mInfo').innerHTML = '<b>' + nl1(pick[1]) + '° N, ' + nl1(pick[0]) + '° O · ' + esc(when(G.time[t])) + '</b><div class="kv">' + rows.map(([l, x, e]) => '<div><span>' + l + '</span><b>' + x + (e ? '<em>' + e + '</em>' : '') + '</b></div>').join('') + '</div><span class="tag">Uit het modelraster van Open-Meteo, afgerond op de dichtstbijzijnde rasterpunten.</span>';
 }
 
 function fronts() {
