@@ -35,7 +35,7 @@ const on = JSON.parse(localStorage.getItem('weer:toggles') || '{"iso":1,"flow":1
 let G = null, region = null, times = [], ti = 0, timer = null, radar = null, pick = null, flow = null;
 
 export async function init() {
-  const card = $('nlmapCard'); card.hidden = false; card.classList.add('mapcard');
+  const card = $('nlmapCard'); card.hidden = false; card.classList.add('mapcard'); card.classList.remove('maplazy');
   card.innerHTML = `
    <div class="maphead"><h2>Kaart</h2><div class="row" id="mView"></div></div>
    <div class="mapbox ovl"><div id="nlmap" class="mapgl" role="application" aria-label="Weerkaart, sleep en knijp om te bewegen"></div><canvas id="flowc" aria-hidden="true"></canvas>

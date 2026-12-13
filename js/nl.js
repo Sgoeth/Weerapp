@@ -58,10 +58,13 @@ function warnings(w) {
   if (!w) { el.innerHTML = ''; return; }
   const RANK = { rood: 3, oranje: 2, geel: 1 };
   const act = (w.items || []).filter(x => Date.parse(x.expires) > Date.now()).sort((a, b) => RANK[b.level] - RANK[a.level] || Date.parse(a.onset) - Date.parse(b.onset));
-  if (!act.length) { el.innerHTML = w.error && !w.items ? '' : '<p class="tag">Geen code geel, oranje of rood voor Noord-Holland.</p>'; return; }
+  // Altijd zeggen wanneer er voor het laatst is gekeken: de hulpstap op GitHub loopt soms uren achter
+  const at = +w.at, old = at && Date.now() - at > 75 * 60e3;
+  const checked = at ? (old ? ' <b>Let op: laatst gecontroleerd ' + esc(when(at)) + '.</b> Kijk bij twijfel op knmi.nl.' : ' Gecontroleerd om ' + hm(at) + '.') : '';
+  if (!act.length) { el.innerHTML = w.error && !w.items ? '' : '<p class="tag' + (old ? ' warnold' : '') + '">Geen code geel, oranje of rood voor Noord-Holland.' + checked + '</p>'; return; }
   el.innerHTML = act.map(x => '<details class="wcard ' + x.level + '"><summary><span class="wpill ' + x.level + '">Code ' + x.level + '</span><b>' + esc(x.event) + '</b> '
     + (Date.parse(x.onset) <= Date.now() ? 'nu, tot ' + esc(when(Date.parse(x.expires))) : esc(when(Date.parse(x.onset))) + ' tot ' + esc(when(Date.parse(x.expires)))) + '</summary>'
-    + '<p>' + esc(x.text || x.headline || '') + '</p><p class="tag">Gebied: ' + esc(x.area || 'Noord-Holland') + '. Bron: ' + esc(x.sender || 'KNMI') + ' via MeteoAlarm.</p></details>').join('');
+    + '<p>' + esc(x.text || x.headline || '') + '</p><p class="tag">Gebied: ' + esc(x.area || 'Noord-Holland') + '. Bron: ' + esc(x.sender || 'KNMI') + ' via MeteoAlarm.' + checked + '</p></details>').join('');
 }
 
 // ---------- droogvenster: komende 12 uur, per half uur ----------
@@ -276,8 +279,8 @@ function sources(state, extra) {
   else if (fc.error) { st.className = 'status bad'; st.textContent = 'Kon niet laden: ' + fc.error + '.'; }
   else { st.className = 'status'; st.textContent = 'Bijgewerkt ' + hm(fc.at); }
   // een bron die uitvalt, ook melden bovenaan
-  const down = Object.values(S).filter(x => x.s?.error).map(x => x.name.toLowerCase());
-  if (down.length && !fc.error) st.textContent += ' · ' + down.join(', ') + ' niet bereikbaar';
+  const down = Object.values(S).filter(x => x.s?.error).map(x => x.name[0].toLowerCase() + x.name.slice(1));
+  if (down.length && !fc.error) st.textContent += ' · ' + (down.length > 1 ? down.length + ' bronnen niet bereikbaar, zie Bronnen onderaan' : down[0] + ' niet bereikbaar');
 }
 
 export const rerenderNL = () => last && renderNL(last.state, last.extra);

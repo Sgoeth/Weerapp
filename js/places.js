@@ -17,12 +17,12 @@ const r2 = x => Math.round(x * 100) / 100; // ongeveer 1 km: genoeg voor het wee
 export function renderPlaces(onChange) {
   const cur = current(), el = $('places');
   const list = [ALK, { key: 'gps', name: 'Waar ik nu ben' }, ...saved()];
-  el.innerHTML = list.map(p => `<button data-k="${esc(p.key)}" aria-pressed="${p.key === cur.key}">${p.key === 'gps' ? '◎ ' : ''}${esc(p.name)}${p.key === cur.key && !['alk', 'gps'].includes(p.key) ? ' <span data-del="1" aria-label="Plek verwijderen">×</span>' : ''}</button>`).join('')
+  el.innerHTML = list.map(p => `<button data-k="${esc(p.key)}" aria-pressed="${p.key === cur.key}">${p.key === 'gps' ? '◎ ' : ''}${esc(p.name)}</button>${p.key === cur.key && !['alk', 'gps'].includes(p.key) ? `<button class="delbtn" data-k="${esc(p.key)}" data-del="1" aria-label="${esc(p.name)} verwijderen">×</button>` : ''}`).join('')
     + '<button data-k="+" aria-label="Plek toevoegen">+ Plek</button>';
   el.onclick = async e => {
     const b = e.target.closest('button'); if (!b) return;
     const k = b.dataset.k;
-    if (e.target.dataset.del) { setSaved(saved().filter(p => p.key !== k)); localStorage.setItem('weer:place', 'alk'); renderPlaces(onChange); onChange(); return; }
+    if (b.dataset.del) { setSaved(saved().filter(p => p.key !== k)); localStorage.setItem('weer:place', 'alk'); renderPlaces(onChange); onChange(); return; }
     if (k === '+') return search(onChange);
     if (k === 'gps') {
       b.textContent = 'Zoeken…';

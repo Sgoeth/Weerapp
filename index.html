@@ -26,7 +26,7 @@
 
 <!-- ======================= Weer ======================= -->
 <section id="p-nl" role="tabpanel" aria-labelledby="t-nl" class="panel">
- <div class="row" id="places" aria-label="Plek"></div>
+ <div class="row" id="places" role="group" aria-label="Plek"></div>
 
  <section class="card hero" aria-live="polite">
   <div class="heroTop"><div><div class="big" id="nowT">–</div><div class="tag" id="nowF"></div></div>
@@ -46,10 +46,10 @@
  <h2 class="tilesh" id="tilesH"></h2>
  <div class="tiles" id="tiles"></div>
 
- <section class="card" id="nlmapCard" hidden><div id="nlmap"></div></section>
+ <section class="card mapcard maplazy" id="nlmapCard"><div class="maphead"><h2>Kaart</h2></div></section>
 
  <section class="card"><h2 id="ct">Verloop</h2>
-  <div class="row seg" id="topic" aria-label="Onderwerp grafiek"></div>
+  <div class="row seg" id="topic" role="group" aria-label="Onderwerp grafiek"></div>
   <div class="chart" id="chart"></div></section>
 
  <section class="card"><h2>Per dag</h2><div id="days"></div>

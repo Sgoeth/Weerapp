@@ -43,6 +43,15 @@ async function nowcastNL() {
   catch (e) { nc = { key: loc.key, data: nc?.data || null, at: nc?.at || Date.now(), error: navigator.onLine ? 'geen verbinding met de server' : 'geen internet' }; }
   return nc;
 }
+// De kaart (bibliotheek, tegels en modelraster, samen zo'n 2,5 MB) pas laden als je er bijna bent
+let mapWanted = false;
+function startMap() {
+  if (mapWanted) return; mapWanted = true;
+  const go = () => import('./nlmap.js').then(async m => { nlmap = m; await m.init(); pushNC(); }).catch(e => console.error(e));
+  if (!('IntersectionObserver' in window)) return go();
+  const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { io.disconnect(); go(); } }, { rootMargin: '0px' });
+  io.observe($('nlmapCard'));
+}
 // Waarschuwingen en getijden komen van de hulpstap (data/hulp.json op de eigen site)
 let hulp = null, as = null, asMod = null;
 async function loadHulp(force) {
@@ -58,7 +67,7 @@ function extra() {
   if (as?.aq) S.aq = { name: 'Luchtkwaliteit en pollen', s: as.aq, what: 'Open-Meteo, CAMS Europa' };
   if (as?.sea) S.sea = { name: 'Zee bij Egmond', s: as.sea, what: 'Open-Meteo Marine' };
   if (g) S.tide = { name: 'Getij IJmuiden', s: g, what: 'Rijkswaterstaat' };
-  return { nowcast: nc && !nc.error ? nc.data : null, warnings: w ? { items: w.data, error: w.error } : null, sources: S };
+  return { nowcast: nc && !nc.error ? nc.data : null, warnings: w ? { items: w.data, error: w.error, at: w.at } : null, sources: S };
 }
 async function side(force) {
   await Promise.all([loadHulp(force), (async () => { asMod = asMod || await import('./airsea.js'); as = await asMod.loadAirSea(force, current()); })()]);
@@ -74,14 +83,14 @@ async function refresh(force) {
   if (current().key !== loc.key) return; // intussen een andere plek gekozen
   state = st;
   if (state.model) state.model.place = loc.name;
-  if (!nlmap) import('./nlmap.js').then(async m => { nlmap = m; await m.init(); pushNC(); }).catch(e => console.error(e));
   if (!state.model) {
-    await sideP; renderNL(state, extra()); ncP.then(pushNC);
+    await sideP; renderNL(state, extra()); ncP.then(pushNC); startMap();
     $('head').textContent = 'Geen gegevens';
     $('talk').textContent = 'Er zijn nog geen gegevens bewaard en de bron is niet bereikbaar. Probeer het later opnieuw.';
     return;
   }
   renderNL(state, extra());
+  requestAnimationFrame(startMap); // na het vullen: dan staat de kaart op zijn echte plek
   await Promise.all([ncP, sideP]); renderNL(state, extra()); pushNC();
 }
 
