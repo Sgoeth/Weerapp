@@ -54,7 +54,7 @@ export async function nowcast(lat, lon) {
     TIME: iso(fc.ref) + '/' + iso(fc.ref + 2 * 36e5), DIM_REFERENCE_TIME: iso(fc.ref) });
   const j = await throttled(() => fetch(BASE + '?' + q).then(r => { if (!r.ok) throw new Error('KNMI ' + r.status); return r.json(); }));
   const series = Object.values(j?.[0]?.data || {})[0] || {};
-  return { ref: fc.ref, data: Object.entries(series).map(([t, v]) => ({ ts: Date.parse(t), mm: Math.max(0, parseFloat(v) || 0) })) };
+  return { ref: fc.ref, data: Object.entries(series).map(([t, v]) => ({ ts: Date.parse(t), mm: Math.max(0, parseFloat(v) || 0) })).filter(x => isFinite(x.mm) && x.mm < 300) }; // KNMI geeft soms 'inf'/'Infinity': die punten overslaan
 }
 
 // ---------- radar opnieuw inkleuren ----------

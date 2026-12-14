@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="nl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Weer-widget voor iPhone</title>
+<meta name="theme-color" content="#C6EEEA" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#06302E" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="css/app.css">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<style>
+ main{max-width:640px} ol{padding-left:22px;margin:8px 0} li{margin:8px 0} .card{margin:14px 0}
+ .big{background:var(--btn);color:var(--btnink);border-color:var(--btn);font-size:16px;padding:12px 20px}
+ #ok{color:var(--mute);margin-left:10px} img{width:100%;border-radius:18px;display:block}
+ code{background:var(--line);padding:1px 6px;border-radius:6px}
+</style>
+</head><body>
+<main>
+ <p><a href="./">← terug naar het weer</a></p>
+ <h1>Weer als widget op je iPhone</h1>
+ <p class="tag">Apple laat web-apps geen widgets maken. Met de gratis app Scriptable lukt het wel. Je doet dit één keer, daarna werkt de widget vanzelf.</p>
+
+ <section class="card">
+  <h2>1. Kopieer het script</h2>
+  <button class="big" id="copy">Kopieer script</button><span id="ok" role="status"></span>
+ </section>
+
+ <section class="card">
+  <h2>2. Zet het in Scriptable</h2>
+  <ol>
+   <li>Installeer <b>Scriptable</b> uit de App Store (gratis).</li>
+   <li>Open Scriptable en tik rechtsboven op <b>+</b>.</li>
+   <li>Tik in het lege vel, kies <b>Plak</b>.</li>
+   <li>Tik bovenaan op de naam en noem het <b>Weer</b>. Tik op <b>Gereed</b>.</li>
+  </ol>
+ </section>
+
+ <section class="card">
+  <h2>3. Zet de widget op je scherm</h2>
+  <ol>
+   <li>Houd je beginscherm ingedrukt tot alles wiebelt. Tik op <b>Wijzig</b> en dan <b>Voeg widget toe</b>.</li>
+   <li>Zoek <b>Scriptable</b> en kies klein, middel of groot.</li>
+   <li>Tik op de nieuwe widget, bij <b>Script</b> kies je <b>Weer</b>.</li>
+   <li>Op het vergrendelscherm werkt het net zo: houd het ingedrukt, <b>Pas aan</b>, tik onder de klok.</li>
+  </ol>
+  <p class="tag">Andere plek dan Alkmaar? Vul bij <b>Parameter</b> in: <code>52.37,4.90,Amsterdam</code> (breedte, lengte, naam).</p>
+ </section>
+
+ <section class="card">
+  <h2>Zo ziet het eruit</h2>
+  <img src="widget/voorbeeld.png" alt="Voorbeeld van de kleine, middelgrote en grote widget">
+  <p class="tag">De widget ververst ongeveer elk kwartier (iOS bepaalt het precieze moment). Onderin staat hoe laat de cijfers zijn. Is dat oranje, dan zijn ze ouder dan anderhalf uur. Tik op de widget om de app te openen.</p>
+ </section>
+</main>
+<script>
+// Script vooraf ophalen: iOS staat kopiëren alleen direct na de tik toe.
+let code = null; const ok = document.getElementById('ok');
+fetch('widget/weer-widget.js', { cache: 'no-store' }).then(r => r.text()).then(t => code = t).catch(() => {});
+function fallback(t) { const a = document.createElement('textarea'); a.value = t; a.setAttribute('readonly', ''); a.style.position = 'fixed'; a.style.opacity = '0'; document.body.appendChild(a); a.select(); a.setSelectionRange(0, t.length); const r = document.execCommand('copy'); a.remove(); return r; }
+document.getElementById('copy').onclick = () => {
+  const done = () => ok.textContent = 'Gekopieerd. Ga naar stap 2.';
+  const fail = () => ok.innerHTML = 'Kopiëren lukte niet. Open <a href="widget/weer-widget.js">het script</a>, selecteer alles en kopieer.';
+  if (!code) { ok.textContent = 'Nog even laden, tik zo nog een keer.'; return; }
+  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(code).then(done, () => fallback(code) ? done() : fail());
+  else fallback(code) ? done() : fail();
+};
+</script>
+</body></html>
