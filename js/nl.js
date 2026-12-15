@@ -1,6 +1,7 @@
 // Alkmaar-tab: praatje, tegels, grafiek (één onderwerp tegelijk), nu, per dag.
 import { story, daySummaries, dayLine, dayWord, pressureTrend, hm, when, weekday, dayLabel, r0, nl1, bft, bftWord, DIR, dirI, ICE, STORM } from './text.js';
 import { MODEL_NAME } from './data.js';
+import { I, sky, windArrow, trend } from './icons.js';
 
 const $ = id => document.getElementById(id);
 // Kort op de knop (voluit in de kop erboven): zo passen alle 8 knoppen in beeld, even breed
@@ -43,8 +44,17 @@ export function renderNL(state, extra = {}) {
   const n = M.now;
   $('nowT').textContent = r0(n.temp) + '°';
   $('nowF').textContent = 'voelt als ' + r0(n.feel) + '°';
+  $('nowSky').innerHTML = sky(n.code, n.day !== 0);
+  // trend: hoe warm over 3 uur, vergeleken met nu
+  const in3 = M.hours[i0 + 3], dT = in3 ? in3.temp - n.temp : 0;
+  $('nowTrend').hidden = !in3;
+  $('nowTrend').innerHTML = trend(dT, 0.9) + (dT > 0.9 ? 'warmer' : dT < -0.9 ? 'kouder' : 'gelijk');
+  $('nowTrend').setAttribute('aria-label', 'Over 3 uur ' + (dT > 0.9 ? 'warmer' : dT < -0.9 ? 'kouder' : 'ongeveer even warm') + ': ' + r0(in3?.temp ?? n.temp) + ' graden');
   const st = story(M, i0, H, label, extra.nowcast);
-  $('head').textContent = st.head; $('head').classList.remove('skel'); $('talk').textContent = st.text;
+  $('head').innerHTML = sky(headCode(M, i0, H), true, 'sky hs') + esc(st.head); $('head').classList.remove('skel'); $('talk').textContent = st.text;
+  $('facts').innerHTML = (st.facts || []).map(f => '<div class="fact' + (f.warn ? ' fwarn' : '') + '">' + I(f.icon, '', 'fi') + '<span><b>' + esc(f.main) + '</b>' +
+    (f.icon === 'wind' && f.wd != null ? windArrow(f.wd) : '') + (f.trend != null ? trend(f.trend, 1.5) : '') + (f.sub ? ' <span class="mute">' + esc(f.sub) + '</span>' : '') + '</span></div>').join('');
+  hoursStrip(M, i0);
   dryWindow(M, i0, extra.nowcast);
   tiles(M, i0, label);
   chart(M, i0, label);
@@ -61,7 +71,12 @@ function warnings(w) {
   // Altijd zeggen wanneer er voor het laatst is gekeken: de hulpstap op GitHub loopt soms uren achter
   const at = +w.at, old = at && Date.now() - at > 75 * 60e3;
   const checked = at ? (old ? ' <b>Let op: laatst gecontroleerd ' + esc(when(at)) + '.</b> Kijk bij twijfel op knmi.nl.' : ' Gecontroleerd om ' + hm(at) + '.') : '';
-  if (!act.length) { el.innerHTML = w.error && !w.items ? '' : '<p class="tag' + (old ? ' warnold' : '') + '">Geen code geel, oranje of rood voor Noord-Holland.' + checked + '</p>'; return; }
+  if (!act.length) {
+    el.innerHTML = w.error && !w.items ? '' : old
+      ? '<p class="wok old">' + I('warning', 'fill') + '<span>Geen code · <b>laatst gecheckt ' + esc(when(at)) + '</b> · bij twijfel knmi.nl</span></p>'
+      : '<p class="wok">' + I('check-circle', 'fill') + '<span>Geen waarschuwing voor Noord-Holland' + (at ? ' <span class="mute">· ' + hm(at) + '</span>' : '') + '</span></p>';
+    return;
+  }
   el.innerHTML = act.map(x => '<details class="wcard ' + x.level + '"><summary><span class="wpill ' + x.level + '">Code ' + x.level + '</span><b>' + esc(x.event) + '</b> '
     + (Date.parse(x.onset) <= Date.now() ? 'nu, tot ' + esc(when(Date.parse(x.expires))) : esc(when(Date.parse(x.onset))) + ' tot ' + esc(when(Date.parse(x.expires)))) + '</summary>'
     + '<p>' + esc(x.text || x.headline || '') + '</p><p class="tag">Gebied: ' + esc(x.area || 'Noord-Holland') + '. Bron: ' + esc(x.sender || 'KNMI') + ' via MeteoAlarm.' + checked + '</p></details>').join('');
@@ -100,7 +115,7 @@ function dryWindow(M, i0, nowcast) {
   }
   $('dry').innerHTML = '<div class="drystrip" role="img" aria-label="Droog en nat per half uur, komende 12 uur">' + slots.map(s => '<span class="' + cls(s) + '" title="' + hm(s.a) + '"></span>').join('') + '</div>' +
     '<div class="dryax"><span>nu</span><span>' + hm(t0 + 6 * 18e5) + '</span><span>' + hm(t0 + 12 * 18e5) + '</span><span>' + hm(t0 + 18 * 18e5) + '</span><span>' + hm(t0 + 24 * 18e5) + '</span></div>' +
-    '<div class="drytxt">Droogvenster: ' + txt + '</div>';
+    '<p class="sr">Droogvenster: ' + txt.replace(/<[^>]+>/g, '') + '</p>';
 }
 
 function tiles(M, i0, label) {
@@ -109,18 +124,19 @@ function tiles(M, i0, label) {
     const pick = (f, hi) => ds.reduce((a, b) => (hi ? f(b) > f(a) : f(b) < f(a)) ? b : a);
     const warm = pick(d => d.tmax, 1), cold = pick(d => d.tmin, 0), wet = pick(d => d.pr, 1), windy = pick(d => d.gmax, 1);
     $('tilesH').textContent = 'Komende ' + label;
-    return put([['Warmst', r0(warm.tmax) + '°', dd(warm)], ['Koudst', r0(cold.tmin) + '°', dd(cold)],
-      ['Natst', wet.pr < 0.3 ? 'droog' : r0(wet.pr) + ' mm', wet.pr < 0.3 ? '' : dd(wet)], ['Stoten', r0(windy.gmax), 'km/u, ' + dd(windy)]]);
+    return put([['Warmst', r0(warm.tmax) + '°', dd(warm), 'thermometer'], ['Koudst', r0(cold.tmin) + '°', dd(cold), 'snowflake'],
+      ['Natst', wet.pr < 0.3 ? 'droog' : r0(wet.pr) + ' mm', wet.pr < 0.3 ? '' : dd(wet), 'drop'], ['Stoten', r0(windy.gmax), 'km/u, ' + dd(windy), 'wind']]);
   }
   const a = M.hours[Math.min(M.hours.length - 1, i0 + H)], n = M.hours[i0];
   const win = M.hours.slice(i0 + 1, i0 + H + 1), tot = win.reduce((s, o) => s + (o.pr ?? 0), 0), snow = win.reduce((s, o) => s + (o.snow ?? 0), 0);
   const dp = (a.p ?? 0) - (n.p ?? 0);
   $('tilesH').textContent = 'Over ' + label;
-  put([['Temperatuur', r0(a.temp) + '°', 'voelt ' + r0(a.feel) + '°'],
-    ['Neerslag', snow > 0.2 ? nl1(snow) + ' cm' : tot < 0.1 ? 'droog' : nl1(tot) + ' mm', 'tot dan, samen'],
-    ['Wind', DIR[dirI(a.wd)] + ' ' + bft(a.ws), 'stoten ' + r0(a.wg)],
-    ['Druk', r0(a.p) + (dp > 2 ? '↑' : dp < -2 ? '↓' : '→'), 'hPa']]);
-  function put(t) { $('tiles').innerHTML = t.map(([l, v, s]) => '<div class="card">' + l + '<b>' + v + '</b><small>' + s + '</small></div>').join(''); }
+  const dt = a.temp - n.temp;
+  put([['Temp', r0(a.temp) + '°' + trend(dt, 0.9), 'voelt ' + r0(a.feel) + '°', 'thermometer'],
+    ['Regen', snow > 0.2 ? nl1(snow) : tot < 0.1 ? 'droog' : nl1(tot), snow > 0.2 ? 'cm sneeuw, samen' : tot < 0.1 ? 'tot dan' : 'mm, samen', snow > 0.2 ? 'snowflake' : 'umbrella'],
+    ['Wind', DIR[dirI(a.wd)] + ' ' + bft(a.ws), windArrow(a.wd) + 'stoten ' + r0(a.wg), 'wind'],
+    ['Druk', r0(a.p) + trend(dp, 2), dp > 2 ? 'stijgt' : dp < -2 ? 'daalt' : 'gelijk', 'gauge']]);
+  function put(t) { $('tiles').innerHTML = t.map(([l, v, s, ic]) => '<div class="card"><span class="tl">' + I(ic, '', 'ti') + l + '</span><b>' + v + '</b><small>' + s + '</small></div>').join(''); }
 }
 
 // Eén onderwerp tegelijk, met een eigen schaal.
@@ -223,7 +239,11 @@ function nowCard(M, i0) {
     ['Zicht', fmtVis(h.vis), h.vis == null ? '' : visWord(h.vis)],
     ['Zon', sunT(day?.sunrise) + '–' + sunT(day?.sunset), 'op en onder']
   ];
-  $('nowLine').innerHTML = [DIR[dirI(n.wd)] + ' ' + bft(n.ws) + ' Bft', 'stoten ' + r0(n.wg) + ' km/u', next.pop == null ? null : 'regenkans ' + next.pop + '%', 'zicht ' + fmtVis(h.vis)].filter(Boolean).map(x => '<span>' + x + '</span>').join('');
+  const chip = (ic, txt, aria) => '<span class="nchip" role="img" aria-label="' + aria + '">' + ic + '<span aria-hidden="true">' + txt + '</span></span>';
+  $('nowLine').innerHTML = [chip(windArrow(n.wd), DIR[dirI(n.wd)] + ' ' + bft(n.ws), 'Wind uit het ' + DIR[dirI(n.wd)] + ', kracht ' + bft(n.ws)),
+    chip(I('wind'), 'stoten ' + r0(n.wg), 'Windstoten ' + r0(n.wg) + ' km/u'),
+    next.pop == null ? '' : chip(I('umbrella'), next.pop + '%', 'Kans op regen komend uur ' + next.pop + ' procent'),
+    chip(I('eye'), h.vis >= 10000 ? '>10 km' : fmtVis(h.vis), 'Zicht ' + fmtVis(h.vis))].join('');
   $('nowMain').innerHTML = main.map(([l, v, e]) => '<div>' + l + '<b>' + v + '</b>' + e + '</div>').join('');
   $('now').innerHTML = kv([
     ['Temperatuur', r0(n.temp) + ' °C'], ['Gevoelstemperatuur', r0(n.feel) + ' °C'],
@@ -244,13 +264,17 @@ function nowCard(M, i0) {
 
 function daysCard(M) {
   const ds = daySummaries(M), shown = allDays ? ds : ds.slice(0, 7);
+  const lo = Math.min(...shown.map(d => d.tmin)), hi = Math.max(...shown.map(d => d.tmax)), span = Math.max(1, hi - lo);
   $('days').innerHTML = shown.map((d, k) => {
     const lbl = dayLabel(d.ts), dl = lbl === 'vandaag' ? 'Vandaag' : lbl === 'morgen' ? 'Morgen' : weekday(d.ts, 'short') + ' ' + new Date(d.ts).toLocaleDateString('nl-NL', { day: 'numeric', timeZone: TZ });
     const mm = d.snow > 0.2 ? nl1(d.snow) + ' cm' : d.pr >= 0.3 ? (d.pr < 1 ? nl1(d.pr) : r0(d.pr)) + ' mm' : '';
     const open = openDay === d.key;
-    return '<button class="dayrow" data-k="' + d.key + '" aria-expanded="' + open + '"><span class="dn">' + dl + '</span><span class="w">' + dayWord(d) + '</span><span class="tt">' + r0(d.tmin) + ' / ' + r0(d.tmax) + '°</span><span class="mm">' + mm + '</span><span class="dot ' + d.cert + '" title="zekerheid: ' + d.cert + '"></span></button>' +
+    const ic = d.snow > 0.2 ? 'cloud-snow' : d.storm >= 2 ? 'cloud-lightning' : d.pr >= 1 ? 'cloud-rain' : d.pr >= 0.3 ? 'cloud-rain' : d.sun >= 60 ? 'sun' : d.sun >= 30 ? 'cloud-sun' : 'cloud';
+    return '<button class="dayrow" data-k="' + d.key + '" aria-expanded="' + open + '"><span class="dn">' + dl + '</span>' + I(ic, 'duotone', 'sky dsky s-' + ic) + '<span class="sr">' + dayWord(d) + '</span>' +
+      '<span class="tlo">' + r0(d.tmin) + '°</span><span class="rng" aria-hidden="true"><i style="left:' + ((d.tmin - lo) / span * 100).toFixed(1) + '%;width:' + Math.max(4, (d.tmax - d.tmin) / span * 100).toFixed(1) + '%"></i></span><span class="tt">' + r0(d.tmax) + '°</span>' +
+      '<span class="mm">' + (mm ? I(d.snow > 0.2 ? 'snowflake' : 'drop', d.snow > 0.2 ? '' : 'fill') + mm.replace(' mm', '') : '') + '</span><span class="dot ' + d.cert + '" title="zekerheid: ' + d.cert + '"></span></button>' +
       (open ? '<div class="daydet">' + esc(dayLine(d)) + '<br>Zekerheid <b>' + d.cert + '</b>: ' + esc(d.why) + '.' + modelTable(d) + '</div>' : '');
-  }).join('') + '<p class="tag" style="margin-top:6px">Bolletje: <span class="dot goed" style="display:inline-block"></span> goed, <span class="dot redelijk" style="display:inline-block"></span> redelijk, <span class="dot trend" style="display:inline-block"></span> alleen een trend. Tik op een dag voor details en de modellen.</p>';
+  }).join('') + '<p class="tag" style="margin-top:6px">Balkje: laagste tot hoogste temperatuur · druppel: regen in mm · bolletje: zekerheid (<span class="dot goed" style="display:inline-block"></span> goed, <span class="dot redelijk" style="display:inline-block"></span> redelijk, <span class="dot trend" style="display:inline-block"></span> trend). Tik op een dag voor meer.</p>';
   for (const b of $('days').querySelectorAll('.dayrow')) b.onclick = () => { openDay = openDay === b.dataset.k ? null : b.dataset.k; daysCard(M); };
   $('moreDays').textContent = allDays ? 'Toon 7 dagen' : 'Toon 14 dagen';
   $('moreDays').onclick = () => { allDays = !allDays; daysCard(M); };
@@ -281,6 +305,24 @@ function sources(state, extra) {
   // een bron die uitvalt, ook melden bovenaan
   const down = Object.values(S).filter(x => x.s?.error).map(x => x.name[0].toLowerCase() + x.name.slice(1));
   if (down.length && !fc.error) st.textContent += ' · ' + (down.length > 1 ? down.length + ' bronnen niet bereikbaar, zie Bronnen onderaan' : down[0] + ' niet bereikbaar');
+}
+
+// Het weer dat de kop het best samenvat: de 'zwaarste' weercode in de periode (onweer > sneeuw > regen > mist > wolken)
+function headCode(M, i0, H) {
+  const w = M.hours.slice(i0 + 1, i0 + Math.min(Math.max(H, 1), 48) + 1), rank = c => c >= 95 ? 6 : (c >= 71 && c <= 77) || c === 85 || c === 86 ? 5 : c >= 51 ? 4 : c >= 45 ? 3 : c;
+  return w.reduce((a, o) => o.code != null && rank(o.code) > rank(a) ? o.code : a, M.now.code ?? 3);
+}
+
+// Uurstrook: 24 uur vooruit, opzij te vegen. Regen als staafje (neerslag in dat uur).
+function hoursStrip(M, i0) {
+  const s = M.hours.slice(i0, i0 + 25), mx = Math.max(2, ...s.map(o => o.pr ?? 0));
+  $('hours').innerHTML = s.slice(0, 24).map((o, k) => {
+    const nx = s[k + 1] || o, mm = nx.pr ?? 0, sn = (nx.snow ?? 0) > 0;
+    const t = k === 0 ? 'nu' : new Date(o.ts).toLocaleTimeString('nl-NL', { hour: '2-digit', timeZone: TZ });
+    return '<div class="hr"><span class="mute">' + t + '</span>' + sky(o.code, o.day !== 0, 'sky hsk') + '<b>' + r0(o.temp) + '°</b>' +
+      '<span class="hb">' + (mm >= 0.05 ? '<i class="' + (sn ? 'sn' : '') + '" style="height:' + Math.min(36, 6 + mm / mx * 30).toFixed(0) + 'px"></i>' : '<i class="dry"></i>') + '</span>' +
+      '<span class="hmm">' + (mm >= 0.05 ? nl1(mm) : '') + '</span></div>';
+  }).join('');
 }
 
 export const rerenderNL = () => last && renderNL(last.state, last.extra);

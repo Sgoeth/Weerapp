@@ -87,6 +87,7 @@ async function refresh(force) {
     await sideP; renderNL(state, extra()); ncP.then(pushNC); startMap();
     $('head').textContent = 'Geen gegevens';
     $('talk').textContent = 'Er zijn nog geen gegevens bewaard en de bron is niet bereikbaar. Probeer het later opnieuw.';
+    $('facts').innerHTML = '<p>Er zijn nog geen gegevens bewaard en de bron is niet bereikbaar. Probeer het later opnieuw.</p>';
     return;
   }
   renderNL(state, extra());
@@ -94,7 +95,7 @@ async function refresh(force) {
   await Promise.all([ncP, sideP]); renderNL(state, extra()); pushNC();
 }
 
-renderPlaces(() => { $('head').textContent = 'Even geduld'; $('talk').textContent = ''; refresh(); });
+renderPlaces(() => { $('head').textContent = 'Even geduld'; $('talk').textContent = ''; $('facts').innerHTML = ''; refresh(); });
 refresh();
 import('./push.js').then(m => m.renderPush()).catch(e => console.error(e));
 showTab(localStorage.getItem('weer:tab') || 'nl');

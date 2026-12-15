@@ -29,9 +29,9 @@
  <div class="row" id="places" role="group" aria-label="Plek"></div>
 
  <section class="card hero" aria-live="polite">
-  <div class="heroTop"><div><div class="big" id="nowT">–</div><div class="tag" id="nowF"></div></div>
-   <div class="heroR"><h1 id="placeName">Alkmaar</h1><p class="status" id="status">Gegevens worden geladen…</p></div></div>
-  <p class="nowline" id="nowLine"></p>
+  <div class="heroHead"><h1 id="placeName">Alkmaar</h1><p class="status" id="status">Gegevens worden geladen…</p></div>
+  <div class="heroTop"><span id="nowSky"></span><div><div class="big" id="nowT">–</div><div class="tag" id="nowF"></div></div><span class="trendpill" id="nowTrend" role="img" hidden></span></div>
+  <div class="nowchips" id="nowLine"></div>
   <div id="warn"></div>
   <details class="more"><summary>Alle waarden nu</summary><p class="tag">Berekend door de weermodellen, geen meting.</p><div class="mini" id="nowMain"></div><div class="kv" id="now"></div></details>
  </section>
@@ -39,9 +39,13 @@
  <nav class="horw" id="horWrap" aria-label="Vooruitkijken"><span class="horl" id="horL">Vooruitkijken</span><div class="row" id="hor"></div></nav>
 
  <section class="card talk">
-  <h2 id="head" class="skel">Even geduld</h2><p id="talk"></p>
+  <h2 id="head" class="skel">Even geduld</h2>
+  <div class="facts" id="facts"></div>
   <div id="dry"></div>
+  <details class="talkmore"><summary>Lees het hele weerpraatje</summary><p id="talk"></p></details>
  </section>
+
+ <section class="card"><h2>Per uur</h2><div class="hours" id="hours" tabindex="0" role="group" aria-label="Weer per uur, veeg opzij voor meer"></div></section>
 
  <h2 class="tilesh" id="tilesH"></h2>
  <div class="tiles" id="tiles"></div>

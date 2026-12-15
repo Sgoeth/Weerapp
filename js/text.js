@@ -64,10 +64,10 @@ function radarSentence(nc) {
   const peak = Math.max(...nc.map(x => x.mm)), word = intensity(peak) + 'regen';
   if (now) {
     const k = nc.findIndex((x, i) => i > 2 && !isWet(x) && nc.slice(i, i + 3).every(y => !isWet(y)));
-    return { wet: true, end, text: 'Nu valt er ' + word + (k > 0 ? '. Volgens de radar is het rond ' + hhmm(nc[k].ts) + ' droog.' : ', en volgens de radar houdt dat de komende 2 uur aan.') };
+    return { wet: true, end, main: 'Nu ' + word, sub: k > 0 ? 'droog rond ' + hhmm(nc[k].ts) : 'de komende 2 uur', text: 'Nu valt er ' + word + (k > 0 ? '. Volgens de radar is het rond ' + hhmm(nc[k].ts) + ' droog.' : ', en volgens de radar houdt dat de komende 2 uur aan.') };
   }
   const f = nc.find(isWet);
-  return { wet: !!f, end, text: f ? 'Volgens de radar droog tot ongeveer ' + hhmm(f.ts) + ', dan ' + word + '.' : 'Volgens de radar blijft het de komende 2 uur droog.' };
+  return { wet: !!f, end, main: f ? 'Droog tot ' + hhmm(f.ts) : 'Droog', sub: f ? 'dan ' + word : 'de komende 2 uur, volgens de radar', text: f ? 'Volgens de radar droog tot ongeveer ' + hhmm(f.ts) + ', dan ' + word + '.' : 'Volgens de radar blijft het de komende 2 uur droog.' };
 }
 // Let op: de neerslag bij uur k is gevallen in het uur vóór k (zo levert Open-Meteo het).
 const period = (H, label) => H === 1 ? 'het komende uur' : 'de komende ' + label;
@@ -100,25 +100,35 @@ export function story(model, i0, H, label, nc) {
   // neerslag in de tijd
   // rn[k] is de neerslag in het uur dat begint op win[k].ts
   const rn = win.slice(1), wetIdx = rn.map((o, k) => wet(o) ? k : -1).filter(k => k >= 0);
-  const rs = radarSentence(nc);
+  const rs = radarSentence(nc), F = [];   // F: korte feiten met een icoon, voor wie niet de hele tekst leest
+  let rain;
   if (rs) {
+    rain = { main: rs.main, sub: rs.sub };
     // De eerste 2 uur weet de KNMI-radar het beter dan een model; daarna geeft het model de trend.
     s.push(rs.text);
     const later = rn.filter(o => o.ts - 3600e3 >= rs.end && wet(o));
+    if (H > 2 && later.length && !rs.wet && rs.main === 'Droog') rain = { main: 'Droog tot ' + hm(later[0].ts - 3600e3), sub: 'daarna ' + intensity(max(later, o => o.pr)) + kind };
     if (H > 2 && later.length) s.push('Daarna geven de modellen ' + (rs.wet ? 'nog ' : '') + intensity(max(later, o => o.pr)) + kind + ', vooral ' + about(later[0].ts - 3600e3) + '.');
   } else if (!wetIdx.length) {
+    rain = { main: 'Droog', sub: popMax >= 30 ? popMax + '% kans op een bui' : period(H, label) };
     s.push(cap(period(H, label)) + ' blijft het droog' + (popMax >= 30 ? ', al is er ' + popMax + '% kans op een bui.' : '.'));
   } else if (wetIdx[0] === 0) {
     const dry = rn.findIndex((o, k) => k > 0 && !wet(o) && (!rn[k + 1] || !wet(rn[k + 1])));
+    rain = { main: 'Nu ' + (rn[0].snow > 0 ? 'sneeuw' : 'regen'), sub: dry > 0 ? 'droog ' + about(win[dry].ts) : 'dat houdt aan' };
     s.push('Op dit moment valt er ' + (rn[0].snow > 0 ? 'sneeuw' : 'regen') + '. ' +
       (dry > 0 ? cap(about(win[dry].ts)) + ' wordt het droog.' : 'Dat houdt ' + period(H, label) + ' aan.'));
   } else {
+    rain = { main: 'Droog tot ' + about(win[wetIdx[0]].ts).replace('rond ', ''), sub: 'daarna ' + intensity(max(rn, o => o.pr)) + kind };
     s.push('Droog tot ' + about(win[wetIdx[0]].ts) + ', daarna ' + intensity(max(rn, o => o.pr)) + kind + '.');
   }
+  if (total >= 0.3) rain.sub += ' · samen ' + (snowSum > 0.2 ? nl1(snowSum) + ' cm' : nl1(total) + ' mm');
+  F.push({ icon: 'umbrella', ...rain });
   if (total >= 0.3) s.push('In totaal ' + (snowSum > 0.2 ? nl1(snowSum) + ' cm sneeuw' : nl1(total) + ' mm') + '.');
 
   // temperatuur
   const t = r0(tmin) === r0(tmax) ? 'De temperatuur blijft rond ' + r0(tmin) + ' graden' : 'De temperatuur ligt tussen ' + r0(tmin) + ' en ' + r0(tmax) + ' graden';
+  F.unshift({ icon: 'thermometer', main: r0(tmin) === r0(tmax) ? 'Rond ' + r0(tmin) + '°' : r0(tmin) + ' tot ' + r0(tmax) + '°', sub: fmin < tmin - 2 ? 'voelt als ' + r0(fmin) + '°' : '' });
+  F.push({ icon: 'wind', wd: atMax.wd, main: DIR[dirI(atMax.wd)] + ' ' + bft(wmax), sub: gmax >= 40 ? 'stoten tot ' + r0(gmax) + ' km/u' : bftWord(bft(wmax)) });
   s.push(t + (fmin < tmin - 2 ? ', door de wind voelt het als ' + r0(fmin) + '.' : '.'));
 
   // wind
@@ -128,17 +138,21 @@ export function story(model, i0, H, label, nc) {
   // luchtdruk: verandering over de periode, of de barometer als de periode kort is
   if (H >= 8) {
     const dp = (end.p ?? 0) - (now.p ?? 0);
+    F.push({ icon: 'gauge', trend: dp, main: r0(now.p) + ' hPa', sub: dp <= -6 ? 'daalt flink, onrustiger' : dp <= -3 ? 'daalt, wisselvalliger' : dp >= 3 ? 'stijgt, rustiger' : 'blijft gelijk' });
     s.push(dp <= -6 ? 'De luchtdruk daalt flink: er komt onrustig weer aan.' : dp <= -3 ? 'De luchtdruk daalt: het weer wordt wisselvalliger.'
       : dp >= 6 ? 'De luchtdruk stijgt flink: het wordt rustiger.' : dp >= 3 ? 'De luchtdruk stijgt: het wordt rustiger.' : 'De luchtdruk verandert weinig.');
   } else {
     const pt = pressureTrend(hrs, i0);
-    if (pt.d <= -3.5) s.push('De luchtdruk daalt snel, de wind kan nog aantrekken.');
+    if (pt.d <= -3.5) { s.push('De luchtdruk daalt snel, de wind kan nog aantrekken.'); F.push({ icon: 'gauge', trend: pt.d, main: r0(now.p) + ' hPa', sub: 'daalt snel' }); }
   }
+  if (ice >= 1) F.push({ icon: 'warning', warn: 1, main: cap(ICE[ice]) + ' op gladheid', sub: '' });
+  if (storm >= 1) F.push({ icon: 'warning', warn: 1, main: storm === 1 ? 'Enkele onweersbui mogelijk' : 'Kans op onweer', sub: '' });
+  if (vmin < 1000) F.push({ icon: 'eye', warn: 1, main: 'Plaatselijk mist', sub: 'zicht onder ' + (vmin < 200 ? '200 m' : '1 km') });
   if (ice >= 1 && head.indexOf('glad') < 0) s.push('Let op: ' + ICE[ice] + ' op gladheid.');
   if (storm === 1) s.push('Een enkele onweersbui is niet uitgesloten.');
   if (vmin < 1000 && head !== 'Kans op mist') s.push('Plaatselijk mist, zicht soms onder ' + (vmin < 200 ? '200 meter' : '1 kilometer') + '.');
   if (H >= 48) s.push(spreadNote(win));
-  return { head, text: s.filter(Boolean).join(' ') };
+  return { head, text: s.filter(Boolean).join(' '), facts: F };
 }
 
 function spreadNote(win) {
@@ -169,10 +183,14 @@ function storyDays(model, i0, H, label) {
   const lo = r0(Math.min(...tmaxs)), hi = r0(Math.max(...tmaxs));
   s.push('Overdag wordt het ' + (lo === hi ? 'rond ' + lo : lo + ' tot ' + hi) + ' graden' +
     (Math.abs(trend) >= 2 ? ', ' + (trend > 0 ? 'later in de periode zachter' : 'later in de periode kouder') + '.' : '.'));
+  const F = [{ icon: 'drop', main: wetDays.length + ' van de ' + ds.length + ' dagen nat', sub: wettest ? 'natst: ' + weekday(wettest.ts) + ', ongeveer ' + r0(wettest.pr) + ' mm' : '' },
+    { icon: 'thermometer', trend: trend, main: (lo === hi ? 'Rond ' + lo : lo + ' tot ' + hi) + '° overdag', sub: Math.abs(trend) >= 2 ? (trend > 0 ? 'later zachter' : 'later kouder') : 'weinig verandering' }];
+  if (frost.length) F.push({ icon: 'snowflake', main: frost.length === 1 ? '1 nacht vorst' : frost.length + ' nachten vorst', sub: 'koudste ' + r0(Math.min(...frost.map(d => d.tmin))) + '°' });
+  if (windy.length) F.push({ icon: 'wind', main: windy.length + (windy.length === 1 ? ' dag' : ' dagen') + ' harde stoten', sub: '60 km/u of meer' });
   if (frost.length) s.push(frost.length === 1 ? 'Eén nacht met lichte vorst.' : frost.length + ' nachten met vorst, de koudste tot ' + r0(Math.min(...frost.map(d => d.tmin))) + ' graden.');
   if (windy.length) s.push('Op ' + windy.length + (windy.length === 1 ? ' dag' : ' dagen') + ' stoten van 60 km/u of meer.');
   s.push(H > 168 ? 'Na een week is dit alleen een trend: de modellen lopen dan te ver uiteen voor details.' : 'Na een dag of vijf wordt de verwachting onzekerder.');
-  return { head, text: s.join(' ') };
+  return { head, text: s.join(' '), facts: F };
 }
 
 // ---------- per dag ----------
