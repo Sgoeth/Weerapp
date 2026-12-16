@@ -5,7 +5,7 @@ const USB_HINT = /s-?1|t-?8|roland|usb|aira/i;
 
 let ctx, stream, src, an, anLong, demoNodes = null, raf = 0;
 let view = 'synth', frozen = false;
-let td, tdLong, spec, specLin, ghost = null, ghostAt = 0, specOld = null, specOldAt = 0;
+let td, tdLong, spec, specLin, specOld = null, specOldAt = 0;
 let lastChangeAt = 0;
 const recs = [];
 
@@ -98,7 +98,7 @@ function go() {
   $('connect').hidden = true;
   $('tabs').hidden = false; $('dock').hidden = false;
   showView(view);
-  ghost = null; specOld = null; hits.length = 0; kickOnsets.length = 0;
+  waveHist.length = 0; kickHist.length = 0; specOld = null; hits.length = 0; kickOnsets.length = 0;
   cancelAnimationFrame(raf); loop();
 }
 
@@ -195,6 +195,7 @@ function onKick(now) {
     for (let i = start; i < start + Math.floor(sr * 0.2); i++) mx = Math.max(mx, Math.abs(tdLong[i]));
     for (let i = start; i < tdLong.length; i++) if (Math.abs(tdLong[i]) > mx * 0.3) { start = Math.max(0, i - 40); break; }
     kickShot = tdLong.slice(start, start + len);
+    kickHist.unshift(snapshot(kickShot, 0, kickShot.length)); if (kickHist.length > 16) kickHist.pop();
     // toonhoogte van de staart (na 40 ms), alleen 30 tot 200 Hz
     kickHz = pitch(kickShot, sr, 30, 200, Math.floor(sr * 0.09), Math.floor(sr * 0.1));
     // decay: tot omhulling 20 dB onder de piek
@@ -228,22 +229,48 @@ function trigger(buf) {
   return 0;
 }
 
-function drawWave(buf, f0) {
-  const { g, w, h, dpr } = prep($('cWave'));
-  g.strokeStyle = 'rgba(232,251,249,.14)'; g.lineWidth = dpr;
-  g.beginPath(); g.moveTo(0, h / 2); g.lineTo(w, h / 2); g.stroke();
-  // laat drie periodes zien als er een toon is, anders een vast stuk
-  const n = f0 ? Math.min(buf.length / 2, Math.round((ctx.sampleRate / f0) * 3)) : 1024;
-  // automatisch schalen: zachte signalen vullen ook het venster, de vorm is wat telt
-  let pk = 0.02; for (let i = 0; i < n * 2 && i < buf.length; i++) pk = Math.max(pk, Math.abs(buf[i]));
-  const sc = 0.45 / pk;
-  const line = (b, s, col, lw) => {
-    g.strokeStyle = col; g.lineWidth = lw * dpr; g.lineJoin = 'round'; g.beginPath();
-    for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * w, y = h / 2 - b[s + i] * h * sc; i ? g.lineTo(x, y) : g.moveTo(x, y); }
+// Golf-historie als gestapelde lijnen: onderaan nu (fel), daarboven steeds ouder (vager).
+const waveHist = []; let waveHistAt = 0, waveNorm = 0.02;
+const STACK = 32, PTS = 256;
+
+function snapshot(buf, start, n, norm) {
+  let pk = 0.02; for (let i = 0; i < n; i++) pk = Math.max(pk, Math.abs(buf[start + i] || 0));
+  if (norm) pk = norm;
+  const out = new Float32Array(PTS);
+  for (let i = 0; i < PTS; i++) out[i] = (buf[start + Math.floor((i / (PTS - 1)) * (n - 1))] || 0) / pk;
+  return out;
+}
+
+function drawStack(c, hist, now) {
+  const { g, w, h, dpr } = prep(c);
+  const base = h * 0.8, amp = h * 0.17, rise = (h * 0.62) / STACK;
+  g.lineJoin = 'round';
+  for (let k = hist.length - 1; k >= 0; k--) {
+    const line = hist[k], y0 = base - k * rise, newest = k === 0;
+    const fade = 1 - k / STACK;
+    g.strokeStyle = newest ? '#86D3CD' : 'rgba(232,251,249,' + (0.08 + 0.42 * fade * fade).toFixed(3) + ')';
+    g.lineWidth = (newest ? 2.5 : 1) * dpr;
+    g.beginPath();
+    for (let i = 0; i < PTS; i++) {
+      const x = (i / (PTS - 1)) * w, y = y0 - line[i] * amp;
+      i ? g.lineTo(x, y) : g.moveTo(x, y);
+    }
     g.stroke();
-  };
-  if (ghost) line(ghost, trigger(ghost), 'rgba(134,211,205,.28)', 2);
-  line(buf, trigger(buf), '#86D3CD', 2.5);
+  }
+}
+
+function drawWave(buf, f0, now) {
+  // drie periodes als er een toon is, anders een vast stuk
+  const n = f0 ? Math.min(buf.length / 2, Math.round((ctx.sampleRate / f0) * 3)) : 1024;
+  // stille momenten tussen noten niet opblazen tot ruis: alleen echte klank gaat de historie in
+  let pk = 0; for (let i = 0; i < n; i++) pk = Math.max(pk, Math.abs(buf[i]));
+  // één schaal voor alle lijnen: een uitstervende noot wordt kleiner, niet ruiziger
+  waveNorm = Math.max(pk, waveNorm * 0.96, 0.02);
+  if (pk < 0.03 || !f0) { if (waveHist.length) drawStack($('cWave'), waveHist, now); else prep($('cWave')); return; }
+  const snap = snapshot(buf, trigger(buf), n, Math.max(pk, waveNorm * 0.35));
+  if (!waveHist.length || now - waveHistAt > 90) { waveHist.unshift(snap); waveHistAt = now; if (waveHist.length > STACK) waveHist.pop(); }
+  else waveHist[0] = snap;
+  drawStack($('cWave'), waveHist, now);
 }
 
 const xOfF = (f, w) => (Math.log10(f / 30) / Math.log10(20000 / 30)) * w;
@@ -292,22 +319,14 @@ function drawLanes(now) {
   });
 }
 
+const kickHist = [];
 function drawKick() {
-  const { g, w, h, dpr } = prep($('cKick'));
-  g.strokeStyle = 'rgba(232,251,249,.14)'; g.lineWidth = dpr; g.beginPath(); g.moveTo(0, h / 2); g.lineTo(w, h / 2); g.stroke();
-  if (!kickShot) { g.fillStyle = '#A8D1CD'; g.font = 13 * dpr + 'px Figtree, sans-serif'; g.fillText('Wacht op een kick…', 8 * dpr, h / 2 - 10 * dpr); return; }
-  let p = 0; for (let i = 0; i < kickShot.length; i++) p = Math.max(p, Math.abs(kickShot[i]));
-  const sc = p > 0 ? 0.45 / p : 1, step = Math.max(1, Math.floor(kickShot.length / w));
-  g.strokeStyle = '#86D3CD'; g.lineWidth = 2 * dpr; g.beginPath();
-  for (let x = 0; x < w; x++) { const v = kickShot[x * step] || 0, y = h / 2 - v * sc * h; x ? g.lineTo(x, y) : g.moveTo(x, y); }
-  g.stroke();
-  // omhulling
-  g.strokeStyle = '#F2C14E'; g.lineWidth = 1.5 * dpr; g.setLineDash([4 * dpr, 4 * dpr]); g.beginPath();
-  for (let x = 0; x < w; x += 3) {
-    let m = 0; for (let j = x * step; j < (x + 3) * step && j < kickShot.length; j++) m = Math.max(m, Math.abs(kickShot[j]));
-    const y = h / 2 - m * sc * h; x ? g.lineTo(x, y) : g.moveTo(x, y);
+  const c = $('cKick');
+  if (!kickHist.length) {
+    const { g, h, dpr } = prep(c);
+    g.fillStyle = '#A8D1CD'; g.font = 13 * dpr + 'px Figtree, sans-serif'; g.fillText('Wacht op een kick…', 8 * dpr, h / 2); return;
   }
-  g.stroke(); g.setLineDash([]);
+  drawStack(c, kickHist);
 }
 
 function centroid() {
@@ -336,7 +355,7 @@ function updateSynth(now) {
   const c = centroid(); smooth.cent = smooth.cent ? smooth.cent * 0.85 + c * 0.15 : c;
   const res = resonance();
 
-  drawWave(td, f0 ? smooth.f0 : 0);
+  drawWave(td, f0 ? smooth.f0 : 0, now);
   drawSpec('cSpec', spec, null, res);
 
   if (f0) {
@@ -359,7 +378,6 @@ function updateSynth(now) {
     specOld = { s: spec.slice(), cent: smooth.cent }; specOldAt = now;
   }
   drawSpec('cDiff', spec, specOld.s);
-  if (!ghost || now - ghostAt > 2000) { ghost = td.slice(); ghostAt = now; }
 }
 
 function explainChange(before, after, now) {

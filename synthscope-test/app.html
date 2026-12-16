@@ -39,8 +39,8 @@
   <div id="vSynth" hidden>
     <section class="g card">
       <div class="lab"><span>Golfvorm</span><span id="noteSmall">–</span></div>
-      <canvas id="cWave" style="height:170px" aria-label="Live golfvorm"></canvas>
-      <p class="hint">Lichte lijn = 2 sec geleden. Zo zie je wat je knop deed.</p>
+      <canvas id="cWave" style="height:230px" aria-label="Golfvorm nu, met de afgelopen 3 seconden erboven"></canvas>
+      <p class="hint">Onderste lijn = nu. Daarboven de laatste 3 seconden. Zo zie je wat je knop deed.</p>
     </section>
     <section class="g card">
       <div class="lab"><span>Spectrum</span><span id="centSmall">–</span></div>
@@ -72,9 +72,9 @@
       <canvas id="cLanes" style="height:120px" aria-label="Kick, clap en hats in de tijd"></canvas>
     </section>
     <section class="g card">
-      <div class="lab"><span>Laatste kick ingezoomd</span><span id="bDecay">–</span></div>
-      <canvas id="cKick" style="height:120px" aria-label="Golfvorm van de laatste kick"></canvas>
-      <p class="hint">Gele lijn = hoe snel de kick wegsterft. Draai aan Decay en zie hem korter worden.</p>
+      <div class="lab"><span>Laatste kicks</span><span id="bDecay">–</span></div>
+      <canvas id="cKick" style="height:170px" aria-label="De laatste kicks gestapeld"></canvas>
+      <p class="hint">Onderste = laatste kick, daarboven de kicks ervoor. Draai aan Decay en zie de staart korter worden.</p>
     </section>
     <section class="g card bands">
       <span>Laag</span><div class="meter"><div id="mLow" style="background:var(--acc)"></div></div>
