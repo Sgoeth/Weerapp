@@ -5,19 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#121417" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#F7F8FA" media="(prefers-color-scheme: light)">
-<script>try{var t=localStorage.getItem('ss-theme');if(t=='dark'||t=='light')document.documentElement.dataset.theme=t}catch(e){}</script>
+<script>try{var t=JSON.parse(localStorage.getItem('ss-settings')||'{}').theme;if(t=='dark'||t=='light')document.documentElement.dataset.theme=t}catch(e){}</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="SynthScope">
 <title>SynthScope</title>
-<link rel="stylesheet" href="app.css?v=5">
+<link rel="stylesheet" href="app.css?v=7">
 </head>
 <body>
 <main>
   <header class="top">
     <h1>SynthScope</h1>
     <div class="topr">
-      <button class="g icon" id="theme" aria-label="Weergave: automatisch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="8"></circle><path id="themeFill" d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"></path></svg></button>
+      <button class="g icon" id="settings" aria-label="Instellingen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"></path><circle cx="16" cy="7" r="2"></circle><circle cx="10" cy="17" r="2"></circle></svg></button>
       <button class="g pill" id="dev" aria-label="Ingang kiezen"><i id="dot"></i><span id="devName">Geen ingang</span></button>
     </div>
   </header>
@@ -40,14 +40,14 @@
     <button aria-pressed="false" data-v="beat">Beat</button>
   </nav>
 
-  <!-- A + B: synth -->
-  <div id="vSynth" hidden>
-    <section class="g card">
-      <div class="lab"><span>Golfvorm</span><span id="noteSmall">–</span></div>
-      <canvas id="cWave" style="height:230px" aria-label="Golfvorm nu, met de afgelopen 3 seconden erboven"></canvas>
-      <p class="hint">Onderste lijn = nu. Daarboven de laatste 3 seconden. Zo zie je wat je knop deed.</p>
+  <div id="vSynth" class="view" hidden>
+    <section class="g card" data-block="wave">
+      <div class="lab"><span>Golfvorm</span><span class="r"><span id="noteSmall">–</span><button class="mini" data-focus aria-label="Golfvorm groot tonen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"></path></svg></button></span></div>
+      <canvas id="cWave" style="height:230px" aria-label="Golfvorm nu, met de afgelopen seconden erboven"></canvas>
+      <p class="hint explain">Onderste lijn = nu. Daarboven de laatste seconden. Zo zie je wat je knop deed.</p>
     </section>
-    <section class="g card" id="shape">
+
+    <section class="g card" data-block="shape" id="shape">
       <div class="lab"><span>Golfvorm herkennen</span><span id="shapeConf">speel een noot</span></div>
       <div class="shapes" id="shapeChips">
         <div data-s="sine"><canvas aria-hidden="true"></canvas><small>Sinus</small></div>
@@ -56,47 +56,67 @@
         <div data-s="pulse"><canvas aria-hidden="true"></canvas><small>Puls</small></div>
         <div data-s="saw"><canvas aria-hidden="true"></canvas><small>Zaag</small></div>
       </div>
-      <p class="say" id="shapeText">Speel één noot zonder drums, dan zie ik welke vorm het is.</p>
-      <div class="lab" style="margin:10px 0 4px"><span>Boventonen 1 t/m 10</span><span>staaf = jij · stip = gekozen vorm</span></div>
-      <canvas id="cHarm" style="height:80px" aria-label="Sterkte van de boventonen vergeleken met de herkende vorm"></canvas>
+      <p class="say explain" id="shapeText">Speel één noot zonder drums, dan zie ik welke vorm het is.</p>
+      <div class="lab" style="margin:10px 0 4px"><span>Boventonen 1 t/m 10</span><span>staaf = jij · stip = vorm</span></div>
+      <canvas id="cHarm" style="height:70px" aria-label="Sterkte van de boventonen vergeleken met de herkende vorm"></canvas>
     </section>
-    <section class="g card">
-      <div class="lab"><span>Spectrum</span><span id="centSmall">–</span></div>
-      <canvas id="cSpec" style="height:120px" aria-label="Spectrum"></canvas>
-      <div class="axis"><span>50</span><span>200</span><span>1k</span><span>5k</span><span>20k Hz</span></div>
+
+    <section class="g card" data-block="sgram">
+      <div class="lab"><span>Spectrogram</span><span class="r"><span>tijd →</span><button class="mini" data-focus aria-label="Spectrogram groot tonen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"></path></svg></button></span></div>
+      <canvas id="cSgram" style="height:170px" aria-label="Spectrogram: toonhoogte tegen de tijd, kleur is sterkte"></canvas>
+      <p class="hint explain">Laag onderin, hoog bovenin. Een filter-sweep zie je als een golvende rand.</p>
     </section>
-    <div class="tiles">
+
+    <section class="g card" data-block="spec">
+      <div class="lab"><span>Spectrum</span><span class="r"><span id="centSmall"></span><button class="mini" data-focus aria-label="Spectrum groot tonen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"></path></svg></button></span></div>
+      <canvas id="cSpec" style="height:140px" aria-label="Spectrum met piekhoudlijn"></canvas>
+    </section>
+
+    <div class="tiles" data-block="tiles">
       <div class="g tile"><small>Noot</small><b id="tNote">–</b><small id="tNoteSub">speel een noot</small></div>
       <div class="g tile"><small>Helderheid</small><b id="tBright">–</b><small id="tBrightSub">waar de klank zit</small></div>
       <div class="g tile"><small>Decay</small><b id="tDecay">–</b><small>hoe snel hij wegsterft</small></div>
       <div class="g tile"><small>Piek</small><b id="tPeak">–</b><small id="tPeakSub">onder −1 dB blijven</small></div>
     </div>
-    <section class="g card" id="change">
+
+    <section class="g card" data-block="ab" id="ab">
+      <div class="lab"><b style="color:var(--ink)">Klank vergelijken (A/B)</b><span id="abInfo">bewaar een klank</span></div>
+      <div class="abrow">
+        <button class="main" id="abSave">Bewaar klank</button>
+        <div id="abList" class="chips"></div>
+      </div>
+      <div id="abCmp" hidden>
+        <div class="match"><div class="meter big"><div id="abMeter"></div></div><b id="abPct">–</b></div>
+        <div class="cmp" id="abRows"></div>
+      </div>
+      <p class="hint explain">Bewaar een klank die je goed vindt. Tik erop en draai aan je knoppen tot de meter vol is: dan heb je hem terug.</p>
+    </section>
+
+    <section class="g card" data-block="change" id="change">
       <div class="lab"><b style="color:var(--ink)">Wat er net veranderde</b><span>2 sec</span></div>
-      <canvas id="cDiff" style="height:80px" aria-label="Spectrum nu en 2 seconden geleden"></canvas>
+      <canvas id="cDiff" style="height:70px" aria-label="Spectrum nu en 2 seconden geleden"></canvas>
       <p id="diffText" class="say">Draai aan een knop en kijk hier.</p>
     </section>
   </div>
 
-  <!-- C: beat -->
-  <div id="vBeat" hidden>
-    <div class="tiles three">
+  <div id="vBeat" class="view" hidden>
+    <div class="tiles three" data-block="btiles">
       <div class="g tile"><small>Tempo</small><b id="bBpm">–</b></div>
       <div class="g tile"><small>Kick-toon</small><b id="bKick">–</b></div>
       <div class="g tile"><small>Piek</small><b id="bPeak">–</b></div>
     </div>
-    <section class="g card">
-      <div class="lab"><span>Wie speelt wanneer</span><span>laatste 4 sec</span></div>
+    <section class="g card" data-block="lanes">
+      <div class="lab"><span>Wie speelt wanneer</span><span class="r"><span>laatste 4 sec</span><button class="mini" data-focus aria-label="Tijdlijn groot tonen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"></path></svg></button></span></div>
       <canvas id="cLanes" style="height:120px" aria-label="Kick, clap en hats in de tijd"></canvas>
     </section>
-    <section class="g card">
-      <div class="lab"><span>Laatste kicks</span><span id="bDecay">–</span></div>
+    <section class="g card" data-block="kick">
+      <div class="lab"><span>Laatste kicks</span><span class="r"><span id="bDecay">–</span><button class="mini" data-focus aria-label="Kicks groot tonen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"></path></svg></button></span></div>
       <canvas id="cKick" style="height:170px" aria-label="De laatste kicks gestapeld"></canvas>
-      <p class="hint">Onderste = laatste kick, daarboven de kicks ervoor. Draai aan Decay en zie de staart korter worden.</p>
+      <p class="hint explain">Onderste = laatste kick, daarboven de kicks ervoor. Draai aan Decay en zie de staart korter worden.</p>
     </section>
-    <section class="g card bands">
+    <section class="g card bands" data-block="bands">
       <span>Laag</span><div class="meter"><div id="mLow" style="background:var(--acc)"></div></div>
-      <span>Midden</span><div class="meter"><div id="mMid" style="background:var(--good)"></div></div>
+      <span>Midden</span><div class="meter"><div id="mMid" style="background:var(--acc2)"></div></div>
       <span>Hoog</span><div class="meter"><div id="mHigh" style="background:var(--purple)"></div></div>
     </section>
   </div>
@@ -115,9 +135,15 @@
 
 <dialog id="pickDlg" class="g">
   <b>Ingang</b>
-  <div id="pickList"></div>
+  <div id="pickList" class="list"></div>
   <button id="pickClose">Sluiten</button>
 </dialog>
-<script src="app.js?v=5"></script>
+
+<dialog id="setDlg" class="g">
+  <h2>Instellingen</h2>
+  <div id="setBody"></div>
+  <button class="main" id="setClose">Klaar</button>
+</dialog>
+<script src="app.js?v=7"></script>
 </body>
 </html>
