@@ -67,9 +67,12 @@ async function openDemo() {
       }
       if (s % (view === 'beat' ? 2 : 4) === 0) { // bas-synth met filter dat langzaam open en dicht gaat
         const o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
-        o.type = 'sawtooth'; o.frequency.value = 440 * Math.pow(2, (seq[(s / 2) % 8] - 69) / 12);
+        const shp = view === 'beat' ? 'sawtooth' : ['sawtooth', 'square', 'triangle', 'sine', 'pulse'][Math.floor(s / 32) % 5];
+        if (shp === 'pulse') o.setPeriodicWave(pulseWave()); else o.type = shp; o.frequency.value = 440 * Math.pow(2, (seq[(s / 2) % 8] - 69) / 12);
         const sweep = 0.5 + 0.5 * Math.sin((t - demoNodes.start) * 0.35);
-        f.type = 'lowpass'; f.Q.value = 9; f.frequency.value = 200 + sweep * 2600;
+        f.type = 'lowpass';
+        // op het Synth-scherm staat het filter verder open, zodat je de vormen goed hoort en ziet
+        if (view === 'beat') { f.Q.value = 9; f.frequency.value = 200 + sweep * 2600; } else { f.Q.value = 1; f.frequency.value = 2500 + sweep * 6000; }
         g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t + 0.005);
         const len = view === 'beat' ? spb * 1.8 : spb * 3.6;
         g.gain.exponentialRampToValueAtTime(0.001, t + len);
@@ -81,6 +84,15 @@ async function openDemo() {
   tick(); demoNodes.timer = setInterval(tick, 50);
   setDevice('Demo', 'demo');
   go();
+}
+
+let _pulse = null;
+function pulseWave() {
+  // puls van 25%: de browser heeft die niet ingebouwd, dus zelf opbouwen uit boventonen
+  if (_pulse) return _pulse;
+  const N = 64, re = new Float32Array(N), im = new Float32Array(N);
+  for (let n = 1; n < N; n++) { re[n] = (2 / (n * Math.PI)) * Math.sin(Math.PI * n * 0.25); }
+  return (_pulse = ctx.createPeriodicWave(re, im));
 }
 
 function stopAll() {
@@ -98,6 +110,8 @@ function go() {
   $('connect').hidden = true;
   $('tabs').hidden = false; $('dock').hidden = false;
   showView(view);
+  requestAnimationFrame(drawShapeIcons);
+  shapeSmooth = null;
   waveHist.length = 0; kickHist.length = 0; specOld = null; hits.length = 0; kickOnsets.length = 0;
   cancelAnimationFrame(raf); loop();
 }
@@ -356,6 +370,7 @@ function updateSynth(now) {
   const res = resonance();
 
   drawWave(td, f0 ? smooth.f0 : 0, now);
+  updateShape(f0 ? smooth.f0 : 0, now);
   drawSpec('cSpec', spec, null, res);
 
   if (f0) {
@@ -414,6 +429,100 @@ function loop() {
     view === 'synth' ? updateSynth(now) : updateBeat(now);
   }
   raf = requestAnimationFrame(loop);
+}
+
+
+// ---------- golfvorm herkennen ----------
+// Elke basisvorm heeft een eigen patroon van boventonen (harmonischen):
+// sinus: geen · driehoek: alleen oneven, zakt snel (1/n²) · blok: alleen oneven (1/n)
+// zaag: alle (1/n) · puls (25%): alle, maar elke 4e valt weg.
+const SHAPES = {
+  sine: { name: 'Sinus', h: (n) => (n === 1 ? 1 : 0), say: 'Zuiver, geen boventonen. Zacht en rond, zoals een sub-bas.', f: (t) => Math.sin(2 * Math.PI * t) },
+  triangle: { name: 'Driehoek', h: (n) => (n % 2 ? 1 / (n * n) : 0), say: 'Weinig boventonen, alleen oneven. Zacht, een beetje fluitachtig.', f: (t) => 1 - 4 * Math.abs(((t + 0.25) % 1) - 0.5) },
+  square: { name: 'Blok', h: (n) => (n % 2 ? 1 / n : 0), say: 'Alleen oneven boventonen. Hol en houterig, klassiek voor bas en lead.', f: (t) => (t % 1 < 0.5 ? 1 : -1) },
+  pulse: { name: 'Puls', h: (n) => Math.abs(Math.sin(Math.PI * n * 0.25)) / n, say: 'Smal blok (pulsbreedte). Dunner en nasaler dan een blok. Draai aan PW om te schuiven.', f: (t) => (t % 1 < 0.25 ? 1 : -1) },
+  saw: { name: 'Zaag', h: (n) => 1 / n, say: 'Alle boventonen. Fel en vol: de basis van veel techno-bassen en pads.', f: (t) => 1 - 2 * (t % 1) },
+};
+const HN = 10;
+let shapeSmooth = null, shapeAt = 0, shapeBest = null;
+
+function harmonics(f0) {
+  const bw = ctx.sampleRate / an.fftSize, out = [];
+  for (let n = 1; n <= HN; n++) {
+    const c = Math.round((n * f0) / bw);
+    let m = -160; for (let i = c - 2; i <= c + 2; i++) if (spec[i] > m) m = spec[i];
+    out.push(m);
+  }
+  const ref = out[0];
+  return out.map((d) => Math.max(-50, d - ref)); // dB t.o.v. de grondtoon, ondergrens -50
+}
+
+function matchShape(rel) {
+  // Een lowpass-filter haalt de hoge boventonen weg. Daarom tellen de lage het zwaarst,
+  // en wegen we alleen boventonen die nog boven de ruis uitkomen.
+  const toDb = (v) => (v > 0 ? Math.max(-50, 20 * Math.log10(v)) : -50);
+  let res = [];
+  for (const k in SHAPES) {
+    let err = 0, wsum = 0;
+    for (let n = 2; n <= 7; n++) {
+      const w = 1 / (n - 1), t = toDb(SHAPES[k].h(n)), m = rel[n - 1];
+      // onder -40 dB is 'weg': dan maakt het niet uit hoe ver weg
+      const d = Math.abs(Math.max(m, -40) - Math.max(t, -40));
+      err += w * d; wsum += w;
+    }
+    res.push({ k, err: err / wsum });
+  }
+  res.sort((a, b) => a.err - b.err);
+  const best = res[0], second = res[1];
+  const conf = Math.max(0, Math.min(1, 1 - best.err / 14)) * Math.min(1, 0.5 + (second.err - best.err) / 10);
+  return { k: best.k, conf };
+}
+
+function filteredHint(rel, k) {
+  // vallen de hogere boventonen sneller weg dan de vorm zou doen? dan staat het filter dicht
+  let drop = 0, cnt = 0;
+  for (let n = 5; n <= 9; n++) {
+    const t = SHAPES[k].h(n); if (!t) continue;
+    const td = Math.max(-50, 20 * Math.log10(t)); drop += td - rel[n - 1]; cnt++;
+  }
+  return cnt && drop / cnt > 12;
+}
+
+function updateShape(f0, now) {
+  if (!f0 || env.level < -55) return;
+  if (now - shapeAt < 120) return;
+  shapeAt = now;
+  const rel = harmonics(f0);
+  shapeSmooth = shapeSmooth ? shapeSmooth.map((v, i) => v * 0.6 + rel[i] * 0.4) : rel;
+  const m = matchShape(shapeSmooth);
+  shapeBest = m.k;
+  document.querySelectorAll('#shapeChips div').forEach((d) => d.classList.toggle('on', d.dataset.s === m.k));
+  const pct = Math.round(m.conf * 100);
+  $('shapeConf').textContent = pct < 35 ? 'twijfel: gemengd of sterk gefilterd' : SHAPES[m.k].name + ' · ' + pct + '% zeker';
+  $('shapeText').textContent = SHAPES[m.k].say + (filteredHint(shapeSmooth, m.k) && m.k !== 'sine' ? ' Het filter staat flink dicht, dus de hoge boventonen zijn weg.' : '');
+  drawHarm(shapeSmooth, m.k);
+}
+
+function drawHarm(rel, k) {
+  const { g, w, h, dpr } = prep($('cHarm'));
+  const cw = w / HN, y = (db) => h - ((Math.max(-50, db) + 50) / 50) * (h - 6 * dpr);
+  for (let n = 1; n <= HN; n++) {
+    const x = (n - 1) * cw;
+    g.fillStyle = n % 2 ? '#86D3CD' : '#6FD39B';
+    g.beginPath(); const top = y(rel[n - 1]);
+    g.roundRect ? g.roundRect(x + cw * 0.2, top, cw * 0.6, h - top, 3 * dpr) : g.rect(x + cw * 0.2, top, cw * 0.6, h - top); g.fill();
+    const t = SHAPES[k].h(n), tdb = t > 0 ? 20 * Math.log10(t) : -50;
+    g.fillStyle = '#F2C14E'; g.beginPath(); g.arc(x + cw / 2, y(tdb), 3.5 * dpr, 0, Math.PI * 2); g.fill();
+  }
+}
+
+function drawShapeIcons() {
+  document.querySelectorAll('#shapeChips div').forEach((d) => {
+    const c = d.querySelector('canvas'), { g, w, h, dpr } = prep(c), f = SHAPES[d.dataset.s].f;
+    g.strokeStyle = '#E8FBF9'; g.lineWidth = 1.8 * dpr; g.lineJoin = 'round'; g.beginPath();
+    for (let i = 0; i <= 80; i++) { const t = (i / 80) * 2, x = (i / 80) * w, yy = h / 2 - f(t) * h * 0.38; i ? g.lineTo(x, yy) : g.moveTo(x, yy); }
+    g.stroke();
+  });
 }
 
 // ---------- opnemen ----------
@@ -483,6 +592,7 @@ function showView(v) {
   view = v;
   $('vSynth').hidden = v !== 'synth'; $('vBeat').hidden = v !== 'beat';
   document.querySelectorAll('#tabs button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === v));
+  if (v === 'synth') requestAnimationFrame(drawShapeIcons);
 }
 
 function fail(e) {

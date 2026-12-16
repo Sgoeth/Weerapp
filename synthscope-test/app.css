@@ -53,3 +53,9 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
 #pickList button{text-align:left}
 #pickList button[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+.shapes{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.shapes div{border:1px solid var(--line);border-radius:14px;padding:6px 4px 4px;text-align:center;transition:all .2s;opacity:.55}
+.shapes div.on{opacity:1;border-color:var(--acc);background:rgba(134,211,205,.14)}
+.shapes canvas{width:100%;height:30px}
+.shapes small{display:block;font-size:11.5px;color:var(--mute);line-height:1.3}
+.shapes div.on small{color:var(--ink);font-weight:700}

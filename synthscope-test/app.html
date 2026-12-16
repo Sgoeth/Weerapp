@@ -42,6 +42,19 @@
       <canvas id="cWave" style="height:230px" aria-label="Golfvorm nu, met de afgelopen 3 seconden erboven"></canvas>
       <p class="hint">Onderste lijn = nu. Daarboven de laatste 3 seconden. Zo zie je wat je knop deed.</p>
     </section>
+    <section class="g card" id="shape">
+      <div class="lab"><span>Golfvorm herkennen</span><span id="shapeConf">speel een noot</span></div>
+      <div class="shapes" id="shapeChips">
+        <div data-s="sine"><canvas aria-hidden="true"></canvas><small>Sinus</small></div>
+        <div data-s="triangle"><canvas aria-hidden="true"></canvas><small>Driehoek</small></div>
+        <div data-s="square"><canvas aria-hidden="true"></canvas><small>Blok</small></div>
+        <div data-s="pulse"><canvas aria-hidden="true"></canvas><small>Puls</small></div>
+        <div data-s="saw"><canvas aria-hidden="true"></canvas><small>Zaag</small></div>
+      </div>
+      <p class="say" id="shapeText">Speel één noot zonder drums, dan zie ik welke vorm het is.</p>
+      <div class="lab" style="margin:10px 0 4px"><span>Boventonen 1 t/m 10</span><span>staaf = jij · stip = gekozen vorm</span></div>
+      <canvas id="cHarm" style="height:80px" aria-label="Sterkte van de boventonen vergeleken met de herkende vorm"></canvas>
+    </section>
     <section class="g card">
       <div class="lab"><span>Spectrum</span><span id="centSmall">–</span></div>
       <canvas id="cSpec" style="height:120px" aria-label="Spectrum"></canvas>
