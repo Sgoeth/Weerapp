@@ -2,12 +2,16 @@
 // Live golf, spectrogram, spectrum, vorm herkennen, A/B vergelijken, beat-view en opnemen.
 // Deze webversie is het werkende prototype voor de latere iPhone-app.
 const $ = (id) => document.getElementById(id);
-const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const NOTES_S = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+const NOTES_F = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B'];
+const nn = (m) => (S.names === 'flat' ? NOTES_F : NOTES_S)[(m + 1200) % 12] + (Math.floor(m / 12) - 1);
 const USB_HINT = /s-?1|t-?8|roland|usb|aira/i;
 
 // ---------- instellingen (bewaard op het toestel) ----------
 const DEF = {
-  theme: 'auto', speed: 'snel', zoom: 3, hist: 3, scale: 'auto', range: 'vol', explain: true,
+  theme: 'auto', accent: 'amber', text: 'normaal', layout: 'stage', strip: true,
+  speed: 'snel', zoom: 3, hist: 3, scale: 'auto', range: 'vol', explain: true,
+  lineW: 'normaal', specStyle: 'bars', peakLine: true, trackSec: 4, a4: 440, names: 'sharp', wake: true,
   // indeling per tab: eerste = groot, dan de twee kleine
   slots: { synth: ['wave', 'spec', 'ptrack'], beat: ['kick', 'lanes', 'bands'], ab: ['spec', 'wave', 'change'] },
   show: { wave: true, shape: true, ptrack: true, sgram: true, spec: true, tiles: true, ab: true, change: true, btiles: true, lanes: true, kick: true, bands: true },
@@ -28,6 +32,8 @@ for (const v in DEF.slots) { // kapotte of oude indeling herstellen
   const s = S.slots[v];
   if (!Array.isArray(s) || s.length !== 3 || new Set(s).size !== 3 || !s.every((k) => VIEW_PANELS[v].includes(k))) S.slots[v] = DEF.slots[v].slice();
 }
+const LW = () => ({ dun: 0.6, normaal: 1, dik: 1.7 })[S.lineW] || 1;
+const TS = () => (S.text === 'groot' ? 1.25 : 1);
 function load(k, d) { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } }
 function save() { try { localStorage.setItem('ss-settings', JSON.stringify(S)); } catch (e) {} }
 
@@ -56,7 +62,9 @@ function buildLut() {
   return out;
 }
 function applyTheme() {
-  if (S.theme === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = S.theme;
+  const de = document.documentElement;
+  if (S.theme === 'auto') delete de.dataset.theme; else de.dataset.theme = S.theme;
+  if (S.accent === 'amber') delete de.dataset.accent; else de.dataset.accent = S.accent;
   readColors();
 }
 matchMedia('(prefers-color-scheme: light)').addEventListener('change', readColors);
@@ -183,7 +191,7 @@ function setDevice(name, kind) { $('devName').textContent = name; $('dot').class
 function go() {
   $('connect').hidden = true;
   $('tabs').hidden = false; $('dock').hidden = false; $('stage').hidden = false;
-  document.body.classList.add('live');
+  document.body.classList.add('live'); keepAwake();
   showView(view);
   shapeSmooth = null; waveHist.length = 0; kickHist.length = 0; specOld = null; hits.length = 0; kickOnsets.length = 0;
   sgramReset = true; specPeak = null;
@@ -214,8 +222,8 @@ function pitch(buf, sr, lo = 30, hi = 1000, off = 0, n = 2048) {
   return sr / (L + ((a - d) / (2 * (a - 2 * b + d)) || 0));
 }
 function noteOf(f) {
-  const m = 69 + 12 * Math.log2(f / 440), r = Math.round(m);
-  return { name: NOTES[(r + 1200) % 12] + (Math.floor(r / 12) - 1), cents: Math.round((m - r) * 100) };
+  const m = 69 + 12 * Math.log2(f / S.a4), r = Math.round(m);
+  return { name: nn(r), cents: Math.round((m - r) * 100) };
 }
 function fmtHz(f) { return f >= 1000 ? (f / 1000).toFixed(1).replace('.', ',') + ' kHz' : Math.round(f) + ' Hz'; }
 function bandEnergy(lo, hi) {
@@ -329,7 +337,7 @@ function drawStack(c, hist, maxLines, overlay) {
   for (let k = Math.min(hist.length, maxLines) - 1; k >= 0; k--) {
     const line = hist[k], y0 = base - k * rise, newest = k === 0, fade = 1 - k / maxLines;
     g.strokeStyle = newest ? C.acc : 'rgba(' + C.linergb + ',' + (0.08 + 0.42 * fade * fade).toFixed(3) + ')';
-    g.lineWidth = (newest ? 2.5 : 1) * dpr;
+    g.lineWidth = (newest ? 2.5 : 1) * LW() * dpr;
     g.beginPath();
     for (let i = 0; i < PTS; i++) { const x = (i / (PTS - 1)) * w, y = y0 - Math.max(-1.6, Math.min(1.6, line[i])) * amp; i ? g.lineTo(x, y) : g.moveTo(x, y); }
     g.stroke();
@@ -378,7 +386,7 @@ const norm01 = (db) => Math.max(0, Math.min(1, (db + 100) / 80));
 
 function axisLabels(g, w, h, dpr) {
   const marks = S.range === 'bas' ? [50, 100, 200, 500, 1000] : [50, 100, 200, 500, 1000, 2000, 5000, 10000];
-  g.fillStyle = C.mute; g.font = 11 * dpr + 'px Figtree, sans-serif'; g.textBaseline = 'bottom';
+  g.fillStyle = C.mute; g.font = 11 * TS() * dpr + 'px Figtree, sans-serif'; g.textBaseline = 'bottom';
   let last = -1e9;
   for (const f of marks) {
     const x = tOf(f) * w; if (x < 14 * dpr || x > w - 20 * dpr || x - last < 30 * dpr) continue; // klein beeld: labels niet over elkaar
@@ -391,13 +399,22 @@ function drawSpec(res, saved) {
   const bw = ctx.sampleRate / an.fftSize, cols = Math.max(24, Math.floor(w / (6 * dpr))), ch = h - 14 * dpr;
   if (!specPeak || specPeak.length !== cols) specPeak = new Float32Array(cols);
   const fall = S.speed === 'rustig' ? 0.004 : S.speed === 'normaal' ? 0.008 : 0.015;
+  const line = S.specStyle === 'line', pts = [];
   for (let c2 = 0; c2 < cols; c2++) {
     const f0 = fAt(c2 / cols), f1 = fAt((c2 + 1) / cols);
     const v = Math.max(0.02, norm01(binsMax(specView, bw, f0, f1))), bh = v * ch;
     specPeak[c2] = Math.max(v, specPeak[c2] - fall);
-    g.fillStyle = res && f1 > res * 0.85 && f0 < res * 1.15 ? C.acc2 : C.acc;
-    rr(g, (c2 / cols) * w, ch - bh, (w / cols) * 0.7, bh, 2 * dpr);
-    g.fillStyle = C.ink; g.fillRect((c2 / cols) * w, ch - specPeak[c2] * ch - dpr, (w / cols) * 0.7, 1.5 * dpr);
+    if (line) pts.push(ch - bh);
+    else { g.fillStyle = res && f1 > res * 0.85 && f0 < res * 1.15 ? C.acc2 : C.acc; rr(g, (c2 / cols) * w, ch - bh, (w / cols) * 0.7, bh, 2 * dpr); }
+    if (S.peakLine) { g.fillStyle = C.ink; g.fillRect((c2 / cols) * w, ch - specPeak[c2] * ch - dpr, (w / cols) * 0.7, 1.5 * dpr); }
+  }
+  if (line) { // vloeiende lijn met vulling
+    const X = (i) => ((i + 0.35) / cols) * w;
+    g.beginPath(); g.moveTo(X(0), ch); pts.forEach((y, i) => g.lineTo(X(i), y)); g.lineTo(X(cols - 1), ch); g.closePath();
+    g.fillStyle = 'rgba(' + C.accrgb + ',.25)'; g.fill();
+    g.beginPath(); pts.forEach((y, i) => (i ? g.lineTo(X(i), y) : g.moveTo(X(i), y)));
+    g.strokeStyle = C.acc; g.lineWidth = 2 * LW() * dpr; g.lineJoin = 'round'; g.stroke();
+    if (res) { const x = tOf(res) * w; g.strokeStyle = C.acc2; g.lineWidth = 1.5 * dpr; g.setLineDash([3 * dpr, 3 * dpr]); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, ch); g.stroke(); g.setLineDash([]); }
   }
   if (saved) { // bewaarde klank (A/B)
     g.strokeStyle = C.ink; g.globalAlpha = 0.75; g.lineWidth = 1.5 * dpr; g.setLineDash([5 * dpr, 4 * dpr]); g.beginPath();
@@ -456,7 +473,7 @@ function drawLanes(now) {
   const { g, w, h, dpr } = prep($('cLanes'));
   const rows = [['low', 'Kick', C.acc], ['mid', 'Clap', C.acc2], ['high', 'Hats', C.purple]];
   const lw = 54 * dpr, rh = h / 3;
-  g.font = '600 ' + 13 * dpr + 'px Figtree, sans-serif'; g.textBaseline = 'middle';
+  g.font = '600 ' + 13 * TS() * dpr + 'px Figtree, sans-serif'; g.textBaseline = 'middle';
   rows.forEach(([k, name, col], r) => {
     const y = r * rh + rh / 2;
     g.fillStyle = C.ink; g.fillText(name, 0, y);
@@ -681,14 +698,14 @@ function drawShapeIcons() {
 }
 
 // ---------- toonhoogte en helderheid over tijd (LFO's en patronen) ----------
-const TRACK_MS = 8000, VIEW_MS = 4000;
+let VIEW_MS = 4000, TRACK_MS = 8000; // ingesteld via S.trackSec
 let track = [], trackLabelAt = 0;
 function trackPush(now) {
   const ok = lastF0 && env.level > -55;
-  track.push({ t: now, m: ok ? 69 + 12 * Math.log2(lastF0 / 440) : null, c: env.level > -60 ? centroid() : null });
+  track.push({ t: now, m: ok ? 69 + 12 * Math.log2(lastF0 / S.a4) : null, c: env.level > -60 ? centroid() : null });
   while (track.length && now - track[0].t > TRACK_MS) track.shift();
 }
-function noteName(m) { return NOTES[(m + 1200) % 12] + (Math.floor(m / 12) - 1); }
+const noteName = nn;
 function trackRuns() { // één noot = stuk zonder stilte en zonder sprong van meer dan 1,5 halve toon
   const runs = []; let cur = null;
   const end = () => { if (cur) { cur.sort((a, b) => a - b); runs.push(Math.round(cur[cur.length >> 1])); } cur = null; };
@@ -733,8 +750,8 @@ function drawTrack(now) {
     pen ? g.lineTo(X(p.t), y) : g.moveTo(X(p.t), y); pen = true;
   }
   g.stroke(); g.globalAlpha = 1;
-  g.font = 10 * dpr + 'px system-ui, sans-serif'; g.fillStyle = C.mute;
-  g.fillText('−4 s', 2 * dpr, h - 3 * dpr); g.fillText('nu', w - 16 * dpr, h - 3 * dpr);
+  g.font = 10 * TS() * dpr + 'px system-ui, sans-serif'; g.fillStyle = C.mute;
+  g.fillText('−' + S.trackSec + ' s', 2 * dpr, h - 3 * dpr); g.fillText('nu', w - 16 * dpr, h - 3 * dpr);
   if (!ms.length) return;
   let lo = Math.floor(Math.min(...ms)), hi = Math.ceil(Math.max(...ms));
   if (hi - lo < 7) { const mid = (lo + hi) / 2; lo = Math.floor(mid - 3.5); hi = Math.ceil(mid + 3.5); }
@@ -747,7 +764,7 @@ function drawTrack(now) {
     g.fillText(noteName(n), 3 * dpr, Y(n) - 3 * dpr);
   }
   // toonhoogte: trappen, onderbroken bij stilte
-  g.strokeStyle = C.acc; g.lineWidth = 2.4 * dpr; g.lineJoin = 'round'; g.beginPath(); pen = false;
+  g.strokeStyle = C.acc; g.lineWidth = 2.4 * LW() * dpr; g.lineJoin = 'round'; g.beginPath(); pen = false;
   let lastT = -1e9, prevY = 0;
   for (let i = 0; i < track.length; i++) {
     const p = track[i];
@@ -874,40 +891,67 @@ async function openPicker() {
 }
 
 // ---------- instellingen ----------
+const SW = (c) => '<i class="sw" style="background:' + c + '"></i>';
 const SETTINGS_UI = [
+  { h: 'Uiterlijk' },
+  { k: 'accent', t: 'Kleur', s: 'Accentkleur van de hele app.', o: [['amber', SW('#FFB547') + 'Amber'], ['mint', SW('#5EE0C8') + 'Mint'], ['violet', SW('#B79CFF') + 'Violet']] },
+  { k: 'theme', t: 'Weergave', s: 'Automatisch volgt je iPhone. Zwart is echt zwart: rustig in het donker en zuinig op een OLED-scherm.', o: [['auto', 'Automatisch'], ['dark', 'Donker'], ['light', 'Licht'], ['black', 'Zwart (OLED)']] },
+  { k: 'text', t: 'Tekstgrootte', s: 'Groter is makkelijker af te lezen op afstand.', o: [['normaal', 'Normaal'], ['groot', 'Groot']] },
+  { h: 'Indeling' },
+  { k: 'layout', t: 'Indeling', s: 'Groot + 2 klein: alles op één scherm. Alles onder elkaar: scrollen, alle beelden tegelijk.', o: [['stage', 'Groot + 2 klein'], ['list', 'Alles onder elkaar']] },
+  { k: 'strip', t: 'Meetwaarden-strook', s: 'Uit geeft meer ruimte aan de beelden.', o: [[true, 'Aan'], [false, 'Uit']] },
+  { k: 'explain', t: 'Uitleg tonen', s: 'Zet uit als je weet wat alles betekent.', o: [[true, 'Aan'], [false, 'Uit']] },
+  { reset: 'slots', t: 'Beelden op hun plek', s: 'Tik een klein beeld om het groot te maken. Met het rastericoon kies je welk beeld waar staat.', b: 'Standaard indeling terugzetten' },
+  { h: 'Beelden' },
   { k: 'speed', t: 'Snelheid beeld', s: 'Hoe snel spectrum en spectrogram reageren. De meetwaarden blijven altijd even nauwkeurig.', o: [['snel', 'Snel'], ['normaal', 'Normaal'], ['rustig', 'Rustig']] },
   { k: 'zoom', t: 'Zoom golf', s: 'Hoeveel golven je naast elkaar ziet.', o: [[1, '1'], [3, '3'], [8, '8']] },
   { k: 'hist', t: 'Historie', s: 'Hoeveel seconden er boven de golf meelopen.', o: [[0, 'Uit'], [1, '1 s'], [3, '3 s'], [6, '6 s']] },
   { k: 'scale', t: 'Hoogte golf', s: 'Automatisch vult het venster. Echt niveau toont hoe hard het werkelijk is.', o: [['auto', 'Automatisch'], ['echt', 'Echt niveau']] },
+  { k: 'lineW', t: 'Lijndikte', s: 'Voor de golf, de kicks en de toonhoogte.', o: [['dun', 'Dun'], ['normaal', 'Normaal'], ['dik', 'Dik']] },
+  { k: 'specStyle', t: 'Spectrum', s: 'Staafjes of een vloeiende lijn.', o: [['bars', 'Staafjes'], ['line', 'Lijn']] },
+  { k: 'peakLine', t: 'Piek-lijn in spectrum', s: 'Streepjes die even blijven hangen op de hoogste stand.', o: [[true, 'Aan'], [false, 'Uit']] },
   { k: 'range', t: 'Bereik spectrum', s: 'Bas zoomt in op 30 Hz tot 2 kHz: handig voor kicks en bas.', o: [['vol', '30 Hz–16 kHz'], ['bas', 'Bas']] },
-  { k: 'explain', t: 'Uitleg tonen', s: 'Zet uit als je weet wat alles betekent.', o: [[true, 'Aan'], [false, 'Uit']] },
-  { k: 'theme', t: 'Weergave', s: 'Automatisch volgt je iPhone.', o: [['auto', 'Automatisch'], ['dark', 'Donker'], ['light', 'Licht']] },
+  { k: 'trackSec', t: 'Toonhoogte over tijd', s: 'Hoeveel seconden je terugkijkt. Langer laat lange patronen zien.', o: [[4, '4 s'], [8, '8 s']] },
+  { h: 'Meten' },
+  { k: 'a4', t: 'Stemtoon A4', s: 'Verandert de nootnaam en de cents. De meting zelf blijft hetzelfde.', o: [[440, '440 Hz'], [442, '442 Hz'], [432, '432 Hz']] },
+  { k: 'names', t: 'Nootnamen', s: 'Kruisen of mollen.', o: [['sharp', 'C♯ D♯ F♯'], ['flat', 'D♭ E♭ G♭']] },
+  { h: 'Overig' },
+  { k: 'wake', t: 'Scherm aan houden', s: 'Je iPhone gaat niet op slot zolang de app luistert.', o: [[true, 'Aan'], [false, 'Uit']] },
+  { reset: 'all', t: 'Alles terugzetten', s: 'Alle instellingen en de indeling terug naar standaard. Bewaarde A/B-klanken blijven.', b: 'Alles terugzetten' },
 ];
 
 function renderSettings() {
   const body = $('setBody'); body.innerHTML = '';
   for (const it of SETTINGS_UI) {
+    if (it.h) { const h = document.createElement('h3'); h.textContent = it.h; const box = document.createElement('div'); box.className = 'set h'; box.appendChild(h); body.appendChild(box); continue; }
     const box = document.createElement('div'); box.className = 'set';
     box.innerHTML = '<b>' + it.t + '</b><small>' + it.s + '</small>';
     const seg = document.createElement('div'); seg.className = 'seg';
-    for (const [v, lab] of it.o) {
-      const b = document.createElement('button'); b.textContent = lab; b.setAttribute('aria-pressed', S[it.k] === v);
+    if (it.reset) {
+      const b = document.createElement('button'); b.textContent = it.b;
+      b.onclick = () => {
+        if (it.reset === 'slots') S.slots = JSON.parse(JSON.stringify(DEF.slots));
+        else S = JSON.parse(JSON.stringify(DEF));
+        save(); applySettings(); renderSettings();
+      };
+      seg.appendChild(b);
+    } else for (const [v, lab] of it.o) {
+      const b = document.createElement('button'); b.innerHTML = lab; b.setAttribute('aria-pressed', S[it.k] === v);
       b.onclick = () => { S[it.k] = v; save(); applySettings(); renderSettings(); };
       seg.appendChild(b);
     }
     box.appendChild(seg); body.appendChild(box);
   }
-  const box = document.createElement('div'); box.className = 'set';
-  box.innerHTML = '<b>Indeling</b><small>Tik een klein beeld om het groot te maken. Met het rastericoon kies je welk beeld waar staat.</small>';
-  const seg = document.createElement('div'); seg.className = 'seg';
-  const b = document.createElement('button'); b.textContent = 'Standaard indeling terugzetten';
-  b.onclick = () => { S.slots = JSON.parse(JSON.stringify(DEF.slots)); save(); layout(); b.textContent = 'Teruggezet'; };
-  seg.appendChild(b); box.appendChild(seg); body.appendChild(box);
 }
 
 function applySettings() {
   applyTheme();
   document.body.classList.toggle('noexplain', !S.explain);
+  document.body.classList.toggle('bigtext', S.text === 'groot');
+  document.body.classList.toggle('listmode', S.layout === 'list');
+  VIEW_MS = S.trackSec * 1000; TRACK_MS = VIEW_MS * 2;
+  if (!$('stage').hidden) layout();
+  keepAwake();
   if (an) an.smoothingTimeConstant = SPEEDS[S.speed].smooth;
   waveHist.length = 0; specPeak = null; sgramReset = true;
   requestAnimationFrame(drawShapeIcons);
@@ -926,7 +970,7 @@ function toggleFocus(card) {
   requestAnimationFrame(drawShapeIcons);
 }
 
-function vis(k) { return S.slots[view].includes(k); }
+function vis(k) { return S.layout === 'list' ? VIEW_PANELS[view].includes(k) : S.slots[view].includes(k); }
 function showView(v) {
   view = v;
   document.querySelectorAll('.card.focus').forEach((c) => toggleFocus(c));
@@ -935,20 +979,32 @@ function showView(v) {
 }
 // groot beeld bovenaan, twee kleine eronder (liggend: ernaast)
 function layout() {
-  const sl = S.slots[view];
+  const list = S.layout === 'list', sl = list ? VIEW_PANELS[view] : S.slots[view];
   document.querySelectorAll('.panel').forEach((p) => {
-    const i = sl.indexOf(p.dataset.p);
+    let i = sl.indexOf(p.dataset.p);
+    if (list && i > 0) i = 0; // alles groot, onder elkaar
+    p.style.order = list ? sl.indexOf(p.dataset.p) : '';
     p.hidden = i < 0;
     p.classList.toggle('big', i === 0); p.classList.toggle('small', i > 0);
     p.style.gridArea = ['m', 'a', 'b'][i] || '';
     p.setAttribute('aria-label', i > 0 ? PANELS[p.dataset.p] + ': tik om groot te maken' : PANELS[p.dataset.p]);
   });
   $('ab').hidden = view !== 'ab';
-  $('sTiles').hidden = view !== 'synth'; $('bTiles').hidden = view !== 'beat';
+  $('sTiles').hidden = view !== 'synth' || !S.strip; $('bTiles').hidden = view !== 'beat' || !S.strip;
   $('stageHint').hidden = view === 'ab';
   sgramReset = true; specPeak = null;
   requestAnimationFrame(drawShapeIcons);
 }
+// scherm aan houden zolang de app luistert (Safari vanaf iOS 16.4)
+let wakeLock = null;
+async function keepAwake() {
+  const want = S.wake && document.body.classList.contains('live') && document.visibilityState === 'visible';
+  try {
+    if (want && !wakeLock && navigator.wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => (wakeLock = null)); }
+    else if (!want && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch (e) { wakeLock = null; }
+}
+document.addEventListener('visibilitychange', keepAwake);
 function swapToMain(k) {
   const sl = S.slots[view], i = sl.indexOf(k);
   if (i <= 0) return;
