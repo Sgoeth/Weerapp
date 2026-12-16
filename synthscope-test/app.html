@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="SynthScope">
 <title>SynthScope</title>
-<link rel="stylesheet" href="app.css?v=7">
+<link rel="stylesheet" href="app.css?v=8">
 </head>
 <body>
 <main>
@@ -56,9 +56,17 @@
         <div data-s="pulse"><canvas aria-hidden="true"></canvas><small>Puls</small></div>
         <div data-s="saw"><canvas aria-hidden="true"></canvas><small>Zaag</small></div>
       </div>
+      <div class="pw dim" id="pwRow" aria-label="Pulsbreedte"><span data-w="50">50%</span><span data-w="33">33%</span><span data-w="25">25%</span><span data-w="16">16%</span><span data-w="12">12%</span></div>
+      <div class="tags"><span id="tagS12">Sine 1,2</span><span id="tagS135">Sine 1,3,5</span><span id="tagNoise" class="n">+ Ruis</span></div>
       <p class="say explain" id="shapeText">Speel één noot zonder drums, dan zie ik welke vorm het is.</p>
       <div class="lab" style="margin:10px 0 4px"><span>Boventonen 1 t/m 10</span><span>staaf = jij · stip = vorm</span></div>
       <canvas id="cHarm" style="height:70px" aria-label="Sterkte van de boventonen vergeleken met de herkende vorm"></canvas>
+    </section>
+
+    <section class="g card" data-block="ptrack">
+      <div class="lab"><span>Toonhoogte over tijd</span><span id="trackText" class="acc">speel een paar noten</span></div>
+      <canvas id="cTrack" style="height:130px" aria-label="Toonhoogte en helderheid van de laatste 4 seconden"></canvas>
+      <p class="hint explain"><i class="key k1"></i>toonhoogte: trappen zijn een patroon of random-LFO.<br><i class="key k2"></i>helderheid: zo zie je een LFO op het filter.</p>
     </section>
 
     <section class="g card" data-block="sgram">
@@ -144,6 +152,6 @@
   <div id="setBody"></div>
   <button class="main" id="setClose">Klaar</button>
 </dialog>
-<script src="app.js?v=7"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

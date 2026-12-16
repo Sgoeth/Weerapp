@@ -8,7 +8,7 @@ const USB_HINT = /s-?1|t-?8|roland|usb|aira/i;
 // ---------- instellingen (bewaard op het toestel) ----------
 const DEF = {
   theme: 'auto', speed: 'snel', zoom: 3, hist: 3, scale: 'auto', range: 'vol', explain: true,
-  show: { wave: true, shape: true, sgram: true, spec: true, tiles: true, ab: true, change: true, btiles: true, lanes: true, kick: true, bands: true },
+  show: { wave: true, shape: true, ptrack: true, sgram: true, spec: true, tiles: true, ab: true, change: true, btiles: true, lanes: true, kick: true, bands: true },
 };
 // snel = direct reageren, rustig = makkelijker aflezen
 const SPEEDS = {
@@ -123,8 +123,14 @@ async function openDemo() {
       }
       if (s % (beat ? 2 : 4) === 0) { // bas-synth, filter gaat langzaam open en dicht
         const o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
-        const shp = beat ? 'sawtooth' : ['sawtooth', 'square', 'triangle', 'sine', 'pulse'][Math.floor(s / 32) % 5];
-        if (shp === 'pulse') o.setPeriodicWave(pulseWave()); else o.type = shp;
+        const DEMO = ['sawtooth', 'square', 'triangle', 'sine', 'pulse', 'p33', 'p16', 'p12', 's12', 's135', 'noise'];
+        const shp = beat ? 'sawtooth' : DEMO[Math.floor(s / 32) % DEMO.length];
+        if (shp === 'pulse') o.setPeriodicWave(pulseWave());
+        else if (shp[0] === 'p') o.setPeriodicWave(pulseWave(+shp.slice(1) / 100));
+        else if (shp === 's12') o.setPeriodicWave(partialWave('s12', [1, 0.5]));
+        else if (shp === 's135') o.setPeriodicWave(partialWave('s135', [1, 0, 1 / 3, 0, 1 / 5]));
+        else if (shp === 'noise') { o.type = 'sine'; const n = ctx.createBufferSource(), ng = ctx.createGain(); n.buffer = noiseBuf; n.loop = true; ng.gain.value = 0.5; n.connect(ng).connect(f); n.start(t); n.stop(t + spb * 3.7); }
+        else o.type = shp;
         o.frequency.value = 440 * Math.pow(2, (seq[(s / 2) % 8] - 69) / 12);
         const sweep = 0.5 + 0.5 * Math.sin((t - demoNodes.start) * 0.35);
         f.type = 'lowpass';
@@ -142,13 +148,19 @@ async function openDemo() {
   go();
 }
 
-let _pulse = null;
-function pulseWave() {
-  // puls van 25%: de browser heeft die niet ingebouwd, dus zelf opbouwen uit boventonen
-  if (_pulse) return _pulse;
+const _waves = {};
+function pulseWave(d = 0.25) {
+  // pulsgolf: de browser heeft die niet ingebouwd, dus zelf opbouwen uit boventonen
+  if (_waves[d]) return _waves[d];
   const N = 64, re = new Float32Array(N), im = new Float32Array(N);
-  for (let n = 1; n < N; n++) re[n] = (2 / (n * Math.PI)) * Math.sin(Math.PI * n * 0.25);
-  return (_pulse = ctx.createPeriodicWave(re, im));
+  for (let n = 1; n < N; n++) re[n] = (2 / (n * Math.PI)) * Math.sin(Math.PI * n * d);
+  return (_waves[d] = ctx.createPeriodicWave(re, im));
+}
+function partialWave(key, amps) { // sinussen opgeteld, bijv. Sine 1,3,5
+  if (_waves[key]) return _waves[key];
+  const re = new Float32Array(amps.length + 1), im = new Float32Array(amps.length + 1);
+  amps.forEach((a, i) => (im[i + 1] = a));
+  return (_waves[key] = ctx.createPeriodicWave(re, im));
 }
 
 function stopAll() {
@@ -184,6 +196,7 @@ function pitch(buf, sr, lo = 30, hi = 1000, off = 0, n = 2048) {
   let l = 1; while (l < maxL && ns[l] > 0) l++;
   const peaks = []; let best = 0;
   for (; l < maxL; l++) if (l >= minL && ns[l] > 0 && ns[l] > ns[l - 1] && ns[l] >= ns[l + 1]) { peaks.push(l); best = Math.max(best, ns[l]); }
+  pitchClarity = best;
   if (best < 0.6) return 0;
   const L = peaks.find((x) => ns[x] >= best * 0.9);
   if (!L) return 0;
@@ -473,9 +486,9 @@ function setPeak(el, sub) {
   if (sub) sub.textContent = peakHold > -1 ? 'te hard: zachter zetten' : 'goed niveau';
 }
 
-let smooth = { f0: 0, cent: 0 }, lastF0 = 0, lastPitchAt = 0;
+let smooth = { f0: 0, cent: 0 }, lastF0 = 0, lastPitchAt = 0, pitchClarity = 0;
 function updateSynth(now) {
-  if (now - lastPitchAt > 100) { lastF0 = pitch(tdW, ctx.sampleRate); lastPitchAt = now; } // geteste manier: zelfde tijdvenster als de boventonen-meting
+  if (now - lastPitchAt > 100) { lastF0 = pitch(tdW, ctx.sampleRate); lastPitchAt = now; trackPush(now); } // geteste manier: zelfde tijdvenster als de boventonen-meting
   const f0 = lastF0;
   if (f0) smooth.f0 = smooth.f0 && Math.abs(f0 / smooth.f0 - 1) < 0.03 ? smooth.f0 * 0.7 + f0 * 0.3 : f0;
   const c = centroid(); smooth.cent = smooth.cent ? smooth.cent * 0.85 + c * 0.15 : c;
@@ -483,6 +496,7 @@ function updateSynth(now) {
 
   if (S.show.wave) drawWave(smooth.f0, now); // laatst bekende toon bepaalt de breedte van het venster
   if (S.show.shape) updateShape(f0 ? smooth.f0 : 0, now);
+  if (S.show.ptrack) drawTrack(now);
   if (S.show.sgram) drawSgram();
   if (S.show.spec) drawSpec(res, sel ? sel.spec : null);
 
@@ -534,9 +548,17 @@ const SHAPES = {
   sine: { name: 'Sinus', h: (n) => (n === 1 ? 1 : 0), say: 'Zuiver, geen boventonen. Zacht en rond, zoals een sub-bas.', f: (t) => Math.sin(2 * Math.PI * t) },
   triangle: { name: 'Driehoek', h: (n) => (n % 2 ? 1 / (n * n) : 0), say: 'Weinig boventonen, alleen oneven. Zacht, een beetje fluitachtig.', f: (t) => 1 - 4 * Math.abs(((t + 0.25) % 1) - 0.5) },
   square: { name: 'Blok', h: (n) => (n % 2 ? 1 / n : 0), say: 'Alleen oneven boventonen. Hol en houterig, klassiek voor bas en lead.', f: (t) => (t % 1 < 0.5 ? 1 : -1) },
-  pulse: { name: 'Puls', h: (n) => Math.abs(Math.sin(Math.PI * n * 0.25)) / n, say: 'Smal blok (pulsbreedte). Dunner en nasaler dan een blok. Draai aan PW om te schuiven.', f: (t) => (t % 1 < 0.25 ? 1 : -1) },
+  pulse: { name: 'Puls 25%', h: (n) => Math.abs(Math.sin(Math.PI * n * 0.25)) / n, say: 'Puls van 25%: elke 4e boventoon valt weg. Dunner en nasaler dan een blok. Draai aan PW om te schuiven.', f: (t) => (t % 1 < 0.25 ? 1 : -1) },
   saw: { name: 'Zaag', h: (n) => 1 / n, say: 'Alle boventonen. Fel en vol: de basis van veel techno-bassen en pads.', f: (t) => 1 - 2 * (t % 1) },
+  // extra vormen: alleen in de tweede stap, zodat de geteste basisherkenning niet verandert
+  p33: { x: 1, name: 'Puls 33%', h: pw(0.33), say: 'Puls van 33%: elke 3e boventoon valt weg. Net iets dunner dan een blok.' },
+  p16: { x: 1, name: 'Puls 16%', h: pw(0.16), say: 'Smalle puls (16%): rond de 6e boventoon wordt het stil. Dun en nasaal.' },
+  p12: { x: 1, name: 'Puls 12%', h: pw(0.12), say: 'Heel smalle puls (12%): rond de 8e boventoon wordt het stil. Dun, bijna zoemend.' },
+  s12: { x: 1, name: 'Sine 1,2', h: (n) => [0, 1, 0.5][n] || 0, say: 'Sinus plus zijn octaaf. Zacht, maar voller dan een sinus. Een beetje orgel.' },
+  s135: { x: 1, name: 'Sine 1,3,5', h: (n) => [0, 1, 0, 1 / 3, 0, 1 / 5][n] || 0, say: 'Sinus met de 3e en 5e boventoon. Klinkt als een zacht, rond blok.' },
 };
+function pw(d) { return (n) => Math.abs(Math.sin(Math.PI * n * d)) / (n * Math.sin(Math.PI * d)); }
+const PW_KEYS = { square: '50', p33: '33', pulse: '25', p16: '16', p12: '12' };
 const HN = 10;
 let shapeSmooth = null, shapeAt = 0, shapeBest = null;
 
@@ -553,6 +575,7 @@ function matchShape(rel) {
   const toDb = (v) => (v > 0 ? Math.max(-50, 20 * Math.log10(v)) : -50);
   const res = [];
   for (const k in SHAPES) {
+    if (SHAPES[k].x) continue;
     let err = 0, wsum = 0;
     for (let n = 2; n <= 7; n++) {
       const w = 1 / (n - 1), d = Math.abs(Math.max(rel[n - 1], -40) - Math.max(toDb(SHAPES[k].h(n)), -40));
@@ -564,6 +587,36 @@ function matchShape(rel) {
   const conf = Math.max(0, Math.min(1, 1 - res[0].err / 14)) * Math.min(1, 0.5 + (res[1].err - res[0].err) / 10);
   return { k: res[0].k, conf };
 }
+// tweede stap: pulsbreedte, Sine 1,2 en Sine 1,3,5 (vergelijkt boventoon 2 t/m 9, genormaliseerd)
+function shapeErr(rel, k) {
+  const h = SHAPES[k].h, h1 = h(1) || 1;
+  let err = 0, wsum = 0;
+  for (let n = 2; n <= 9; n++) {
+    const v = h(n) / h1, w = 1 / (n - 1);
+    err += w * Math.abs(Math.max(rel[n - 1], -40) - Math.max(v > 0 ? 20 * Math.log10(v) : -50, -40)); wsum += w;
+  }
+  return err / wsum;
+}
+function refineShape(rel, k) {
+  const quiet = (list) => list.every((n) => rel[n - 1] < -30);
+  if (rel[1] > -10 && rel[1] < -2 && quiet([3, 4, 5, 6, 7])) return 's12';
+  if (Math.abs(rel[2] + 9.5) < 4 && Math.abs(rel[4] + 14) < 4 && quiet([2, 4, 6, 7, 8, 9])) return 's135';
+  if (k === 'square' || k === 'pulse' || k === 'saw') {
+    let best = null, be = 1e9;
+    for (const c of ['square', 'p33', 'pulse', 'p16', 'p12']) { const e = shapeErr(rel, c); if (e < be) { be = e; best = c; } }
+    if (k !== 'saw') return best;
+    if (best !== 'square' && be < shapeErr(rel, 'saw') - 3) return best; // een puls kan op een zaag lijken
+  }
+  return k;
+}
+// ruis: een schone toon herhaalt zich bijna perfect (zuiverheid ~0,98). Ruis maakt elke periode anders.
+// Mediaan van de laatste 9 metingen, zodat het begin van een noot geen vals alarm geeft.
+let clarHist = [];
+function noiseScore() {
+  clarHist.push(pitchClarity); if (clarHist.length > 9) clarHist.shift();
+  const a = clarHist.slice().sort((x, y) => x - y);
+  return a[a.length >> 1];
+}
 function filteredHint(rel, k) {
   let drop = 0, cnt = 0;
   for (let n = 5; n <= 9; n++) { const t = SHAPES[k].h(n); if (!t) continue; drop += Math.max(-50, 20 * Math.log10(t)) - rel[n - 1]; cnt++; }
@@ -574,13 +627,26 @@ function updateShape(f0, now) {
   shapeAt = now;
   const rel = harmonics(f0), mix = 0.4;
   shapeSmooth = shapeSmooth ? shapeSmooth.map((v, i) => v * (1 - mix) + rel[i] * mix) : rel;
-  const m = matchShape(shapeSmooth);
-  shapeBest = m.conf >= 0.35 ? m.k : null;
-  document.querySelectorAll('#shapeChips div').forEach((d) => d.classList.toggle('on', d.dataset.s === m.k));
-  const pct = Math.round(m.conf * 100);
-  $('shapeConf').textContent = pct < 35 ? 'twijfel: gemengd of sterk gefilterd' : SHAPES[m.k].name + ' · ' + pct + '% zeker';
-  $('shapeText').textContent = SHAPES[m.k].say + (filteredHint(shapeSmooth, m.k) && m.k !== 'sine' ? ' Het filter staat flink dicht, dus de hoge boventonen zijn weg.' : '');
-  drawHarm(shapeSmooth, m.k);
+  const m = matchShape(shapeSmooth); let pct = Math.round(m.conf * 100);
+  let k = refineShape(shapeSmooth, m.k);
+  if (pct < 35 && k !== 's12' && k !== 's135') k = m.k;
+  const ruleOnly = pct < 35 && k !== m.k; // herkend via de vaste regel, niet via het percentage
+  if (ruleOnly) pct = 35;
+  const filt = filteredHint(shapeSmooth, k) && k !== 'sine';
+  shapeBest = pct >= 35 ? k : null;
+  const clar = noiseScore(), noisy = pct >= 35 && clarHist.length >= 5 && clar < 0.95;
+  const chip = PW_KEYS[k] ? (k === 'square' ? 'square' : 'pulse') : SHAPES[k].x ? '' : k;
+  document.querySelectorAll('#shapeChips div').forEach((d) => d.classList.toggle('on', d.dataset.s === chip));
+  const pwOn = pct >= 35 && PW_KEYS[k] && !(filt && (k === 'p16' || k === 'p12'));
+  $('pwRow').classList.toggle('dim', !pwOn);
+  document.querySelectorAll('#pwRow span').forEach((s) => s.classList.toggle('on', !!pwOn && s.dataset.w === PW_KEYS[k]));
+  $('tagS12').classList.toggle('on', pct >= 35 && k === 's12');
+  $('tagS135').classList.toggle('on', pct >= 35 && k === 's135');
+  $('tagNoise').classList.toggle('on', noisy);
+  const name = filt && (k === 'p16' || k === 'p12') ? 'Smalle puls' : SHAPES[k].name;
+  $('shapeConf').textContent = pct < 35 ? 'twijfel: gemengd of sterk gefilterd' : name + (noisy ? ' + ruis' : '') + (ruleOnly ? '' : ' · ' + pct + '% zeker');
+  $('shapeText').textContent = SHAPES[k].say + (noisy ? ' Er zit ook ruis bij.' : '') + (filt ? ' Het filter staat flink dicht, dus de hoge boventonen zijn weg' + (k === 'p16' || k === 'p12' ? ': de precieze breedte is dan niet te zien.' : '.') : '');
+  drawHarm(shapeSmooth, k);
 }
 function drawHarm(rel, k) {
   const { g, w, h, dpr } = prep($('cHarm'));
@@ -600,6 +666,85 @@ function drawShapeIcons() {
     for (let i = 0; i <= 80; i++) { const t = (i / 80) * 2, x = (i / 80) * w, yy = h / 2 - f(t) * h * 0.38; i ? g.lineTo(x, yy) : g.moveTo(x, yy); }
     g.stroke();
   });
+}
+
+// ---------- toonhoogte en helderheid over tijd (LFO's en patronen) ----------
+const TRACK_MS = 8000, VIEW_MS = 4000;
+let track = [], trackLabelAt = 0;
+function trackPush(now) {
+  const ok = lastF0 && env.level > -55;
+  track.push({ t: now, m: ok ? 69 + 12 * Math.log2(lastF0 / 440) : null, c: env.level > -60 ? centroid() : null });
+  while (track.length && now - track[0].t > TRACK_MS) track.shift();
+}
+function noteName(m) { return NOTES[(m + 1200) % 12] + (Math.floor(m / 12) - 1); }
+function trackRuns() { // één noot = stuk zonder stilte en zonder sprong van meer dan 1,5 halve toon
+  const runs = []; let cur = null;
+  const end = () => { if (cur) { cur.sort((a, b) => a - b); runs.push(Math.round(cur[cur.length >> 1])); } cur = null; };
+  for (const p of track) {
+    if (p.m == null) { end(); continue; }
+    if (cur && Math.abs(p.m - cur[cur.length - 1]) > 1.5) end();
+    (cur = cur || []).push(p.m);
+  }
+  end();
+  return runs;
+}
+function trackLabel() {
+  const pts = track.filter((p) => p.m != null);
+  if (pts.length < 8) return { text: 'speel een paar noten', notes: [] };
+  let glide = 0; for (let i = 1; i < pts.length; i++) { const d = Math.abs(pts[i].m - pts[i - 1].m); if (d > 0.12 && d < 1) glide++; }
+  const notes = trackRuns().filter((n, i, a) => i === 0 || n !== a[i - 1]), uniq = [...new Set(notes)];
+  if (glide > pts.length * 0.4) return { text: 'glijdend: LFO op de toonhoogte', notes: uniq };
+  if (uniq.length === 1) return { text: 'vaste toon: ' + noteName(uniq[0]), notes: uniq };
+  for (let p = 2; p <= 6; p++) { // kleinste herhaling zoeken
+    if (notes.length < p * 2) break;
+    const tail = notes.slice(-p * 2);
+    if (tail.slice(0, p).every((n, i) => n === tail[p + i]) && new Set(tail.slice(0, p)).size > 1) {
+      const cyc = tail.slice(p), lo = cyc.indexOf(Math.min(...cyc)), ordered = cyc.slice(lo).concat(cyc.slice(0, lo));
+      return { text: 'patroon: ' + ordered.map(noteName).join(' · '), notes: uniq };
+    }
+  }
+  if (uniq.length >= 4) return { text: 'willekeurig: wisselende noten', notes: uniq };
+  return { text: uniq.map(noteName).join(' · '), notes: uniq };
+}
+let trackInfo = { text: '', notes: [] };
+function drawTrack(now) {
+  const { g, w, h, dpr } = prep($('cTrack'));
+  if (now - trackLabelAt > 300) { trackLabelAt = now; trackInfo = trackLabel(); $('trackText').textContent = trackInfo.text; }
+  const vis = track.filter((p) => now - p.t <= VIEW_MS), ms = vis.filter((p) => p.m != null).map((p) => p.m);
+  const padT = 8 * dpr, padB = 16 * dpr, H = h - padT - padB, X = (t) => w - ((now - t) / VIEW_MS) * w;
+  // helderheid: dunne lijn, logaritmisch 100 Hz tot 10 kHz
+  g.strokeStyle = C.acc2; g.globalAlpha = 0.8; g.lineWidth = 1.4 * dpr; g.beginPath();
+  let pen = false;
+  for (const p of track) {
+    if (p.c == null) { pen = false; continue; }
+    const y = padT + H - Math.max(0, Math.min(1, Math.log10(p.c / 100) / 2)) * H;
+    pen ? g.lineTo(X(p.t), y) : g.moveTo(X(p.t), y); pen = true;
+  }
+  g.stroke(); g.globalAlpha = 1;
+  g.font = 10 * dpr + 'px system-ui, sans-serif'; g.fillStyle = C.mute;
+  g.fillText('−4 s', 2 * dpr, h - 3 * dpr); g.fillText('nu', w - 16 * dpr, h - 3 * dpr);
+  if (!ms.length) return;
+  let lo = Math.floor(Math.min(...ms)), hi = Math.ceil(Math.max(...ms));
+  if (hi - lo < 7) { const mid = (lo + hi) / 2; lo = Math.floor(mid - 3.5); hi = Math.ceil(mid + 3.5); }
+  lo -= 1; hi += 1;
+  const Y = (m) => padT + H - ((m - lo) / (hi - lo)) * H;
+  g.strokeStyle = 'rgba(' + C.linergb + ',.12)'; g.lineWidth = dpr;
+  for (const n of trackInfo.notes.slice(0, 8)) {
+    if (n < lo || n > hi) continue;
+    g.beginPath(); g.moveTo(0, Y(n)); g.lineTo(w, Y(n)); g.stroke();
+    g.fillText(noteName(n), 3 * dpr, Y(n) - 3 * dpr);
+  }
+  // toonhoogte: trappen, onderbroken bij stilte
+  g.strokeStyle = C.acc; g.lineWidth = 2.4 * dpr; g.lineJoin = 'round'; g.beginPath(); pen = false;
+  let lastT = -1e9, prevY = 0;
+  for (let i = 0; i < track.length; i++) {
+    const p = track[i];
+    if (p.m == null) { if (p.t - lastT > 350) pen = false; continue; } // korte stilte tussen noten: trap doorlopen
+    const x = X(p.t), y = Y(p.m), x2 = i + 1 < track.length ? X(track[i + 1].t) : w;
+    if (pen) { g.lineTo(x, prevY); g.lineTo(x, y); } else g.moveTo(x, y);
+    g.lineTo(x2, y); pen = true; lastT = p.t; prevY = y;
+  }
+  g.stroke();
 }
 
 // ---------- A/B: klank bewaren en vergelijken ----------
@@ -726,7 +871,7 @@ const SETTINGS_UI = [
   { k: 'explain', t: 'Uitleg tonen', s: 'Zet uit als je weet wat alles betekent.', o: [[true, 'Aan'], [false, 'Uit']] },
   { k: 'theme', t: 'Weergave', s: 'Automatisch volgt je iPhone.', o: [['auto', 'Automatisch'], ['dark', 'Donker'], ['light', 'Licht']] },
 ];
-const BLOCKS = [['wave', 'Golf'], ['shape', 'Vorm'], ['sgram', 'Spectrogram'], ['spec', 'Spectrum'], ['tiles', 'Meetwaarden'], ['ab', 'A/B'], ['change', 'Wat veranderde'], ['btiles', 'Beat: waarden'], ['lanes', 'Beat: tijdlijn'], ['kick', 'Beat: kicks'], ['bands', 'Beat: laag/midden/hoog']];
+const BLOCKS = [['wave', 'Golf'], ['shape', 'Vorm'], ['ptrack', 'Toonhoogte over tijd'], ['sgram', 'Spectrogram'], ['spec', 'Spectrum'], ['tiles', 'Meetwaarden'], ['ab', 'A/B'], ['change', 'Wat veranderde'], ['btiles', 'Beat: waarden'], ['lanes', 'Beat: tijdlijn'], ['kick', 'Beat: kicks'], ['bands', 'Beat: laag/midden/hoog']];
 
 function renderSettings() {
   const body = $('setBody'); body.innerHTML = '';

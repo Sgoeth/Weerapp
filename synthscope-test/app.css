@@ -102,3 +102,13 @@ body.focused{overflow:hidden}
 .list button[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
 dialog .main{width:100%;margin-top:8px}
 dialog.g{background:var(--dlg);-webkit-backdrop-filter:none;backdrop-filter:none}
+.pw{display:flex;gap:4px;margin-top:8px}
+.pw span{flex:1;text-align:center;font-size:12px;padding:5px 0;border-radius:9px;background:rgba(var(--linergb),.06);color:var(--mute);transition:all .2s}
+.pw span.on{background:var(--acc);color:var(--accink);font-weight:700}
+.pw.dim{opacity:.45}
+.tags{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.tags span{font-size:12px;padding:3px 10px;border-radius:20px;background:rgba(var(--linergb),.06);color:var(--mute);opacity:.6;transition:all .2s}
+.tags span.on{opacity:1;background:rgba(var(--accrgb),.18);color:var(--acc);font-weight:600}
+.tags span.n.on{background:rgba(124,196,255,.18);color:var(--acc2)}
+#trackText.acc{color:var(--acc);font-weight:600;max-width:62%;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.key{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}.key.k1{background:var(--acc)}.key.k2{background:var(--acc2)}
