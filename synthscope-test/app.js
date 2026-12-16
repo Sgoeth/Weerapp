@@ -1,5 +1,24 @@
 // SynthScope: zie wat je S-1 en T-8 doen. Live golf, spectrum, meetwaarden, beat-view en opnemen.
 const $ = (id) => document.getElementById(id);
+
+// ---------- kleuren en weergave (automatisch / donker / licht) ----------
+const C = {};
+function readColors() {
+  const cs = getComputedStyle(document.documentElement);
+  for (const k of ['acc', 'acc2', 'purple', 'ink', 'mute', 'accrgb', 'linergb']) C[k] = cs.getPropertyValue('--' + k).trim();
+}
+readColors();
+const THEMES = ['auto', 'dark', 'light'], THEME_LABEL = { auto: 'automatisch', dark: 'donker', light: 'licht' };
+function applyTheme(t) {
+  if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+  try { localStorage.setItem('ss-theme', t); } catch (e) {}
+  readColors();
+  const b = $('theme'); if (b) b.setAttribute('aria-label', 'Weergave: ' + THEME_LABEL[t] + '. Tik om te wisselen.');
+  const f = $('themeFill'); if (f) f.setAttribute('d', t === 'dark' ? 'M12 4a8 8 0 0 1 0 16a8 8 0 0 1 0-16z' : t === 'light' ? '' : 'M12 4a8 8 0 0 1 0 16z');
+  if (typeof drawShapeIcons === 'function' && document.getElementById('shapeChips')) requestAnimationFrame(drawShapeIcons);
+}
+function currentTheme() { try { return localStorage.getItem('ss-theme') || 'auto'; } catch (e) { return 'auto'; } }
+matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { readColors(); requestAnimationFrame(() => typeof drawShapeIcons === 'function' && drawShapeIcons()); });
 const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const USB_HINT = /s-?1|t-?8|roland|usb|aira/i;
 
@@ -262,7 +281,7 @@ function drawStack(c, hist, now) {
   for (let k = hist.length - 1; k >= 0; k--) {
     const line = hist[k], y0 = base - k * rise, newest = k === 0;
     const fade = 1 - k / STACK;
-    g.strokeStyle = newest ? '#86D3CD' : 'rgba(232,251,249,' + (0.08 + 0.42 * fade * fade).toFixed(3) + ')';
+    g.strokeStyle = newest ? C.acc : 'rgba(' + C.linergb + ',' + (0.08 + 0.42 * fade * fade).toFixed(3) + ')';
     g.lineWidth = (newest ? 2.5 : 1) * dpr;
     g.beginPath();
     for (let i = 0; i < PTS; i++) {
@@ -297,11 +316,11 @@ function drawSpec(cid, arr, old, hi) {
     return Math.max(0, Math.min(1, (m + 100) / 80));
   };
   if (old) {
-    g.fillStyle = 'rgba(232,251,249,.12)'; g.strokeStyle = 'rgba(232,251,249,.45)'; g.lineWidth = 1.5 * dpr;
+    g.fillStyle = 'rgba(' + C.linergb + ',.12)'; g.strokeStyle = 'rgba(' + C.linergb + ',.45)'; g.lineWidth = 1.5 * dpr;
     g.beginPath(); g.moveTo(0, h);
     for (let c = 0; c <= cols; c++) { const f = 30 * Math.pow(20000 / 30, c / cols); g.lineTo((c / cols) * w, h - val(old, f * 0.95, f * 1.05) * h); }
     g.lineTo(w, h); g.fill(); g.stroke();
-    g.fillStyle = 'rgba(134,211,205,.28)'; g.strokeStyle = '#86D3CD'; g.lineWidth = 2.5 * dpr;
+    g.fillStyle = 'rgba(' + C.accrgb + ',.28)'; g.strokeStyle = C.acc; g.lineWidth = 2.5 * dpr;
     g.beginPath(); g.moveTo(0, h);
     for (let c = 0; c <= cols; c++) { const f = 30 * Math.pow(20000 / 30, c / cols); g.lineTo((c / cols) * w, h - val(arr, f * 0.95, f * 1.05) * h); }
     g.lineTo(w, h); g.fill(); g.stroke();
@@ -310,20 +329,20 @@ function drawSpec(cid, arr, old, hi) {
   for (let c = 0; c < cols; c++) {
     const f0 = 30 * Math.pow(20000 / 30, c / cols), f1 = 30 * Math.pow(20000 / 30, (c + 1) / cols);
     const v = Math.max(0.03, val(arr, f0, f1)), bh = v * h;
-    g.fillStyle = hi && f1 > hi * 0.85 && f0 < hi * 1.15 ? '#F2C14E' : '#86D3CD';
+    g.fillStyle = hi && f1 > hi * 0.85 && f0 < hi * 1.15 ? C.acc2 : C.acc;
     g.beginPath(); g.roundRect ? g.roundRect(c * 7 * dpr, h - bh, 5 * dpr, bh, 2 * dpr) : g.rect(c * 7 * dpr, h - bh, 5 * dpr, bh); g.fill();
   }
 }
 
 function drawLanes(now) {
   const { g, w, h, dpr } = prep($('cLanes'));
-  const rows = [['low', 'Kick', '#86D3CD'], ['mid', 'Clap', '#6FD39B'], ['high', 'Hats', '#C9A2FF']];
+  const rows = [['low', 'Kick', C.acc], ['mid', 'Clap', C.acc2], ['high', 'Hats', C.purple]];
   const lw = 54 * dpr, rh = h / 3;
   g.font = 600 * 1 + ' ' + 13 * dpr + 'px Figtree, sans-serif'; g.textBaseline = 'middle';
   rows.forEach(([k, name, col], r) => {
     const y = r * rh + rh / 2;
-    g.fillStyle = '#E8FBF9'; g.fillText(name, 0, y);
-    g.strokeStyle = 'rgba(232,251,249,.14)'; g.lineWidth = dpr; g.beginPath(); g.moveTo(lw, y); g.lineTo(w, y); g.stroke();
+    g.fillStyle = C.ink; g.fillText(name, 0, y);
+    g.strokeStyle = 'rgba(' + C.linergb + ',.14)'; g.lineWidth = dpr; g.beginPath(); g.moveTo(lw, y); g.lineTo(w, y); g.stroke();
     g.fillStyle = col;
     hits.filter((x) => x.k === k).forEach((x) => {
       const xp = lw + (1 - (now - x.t) / 4000) * (w - lw);
@@ -338,7 +357,7 @@ function drawKick() {
   const c = $('cKick');
   if (!kickHist.length) {
     const { g, h, dpr } = prep(c);
-    g.fillStyle = '#A8D1CD'; g.font = 13 * dpr + 'px Figtree, sans-serif'; g.fillText('Wacht op een kick…', 8 * dpr, h / 2); return;
+    g.fillStyle = C.mute; g.font = 13 * dpr + 'px Figtree, sans-serif'; g.fillText('Wacht op een kick…', 8 * dpr, h / 2); return;
   }
   drawStack(c, kickHist);
 }
@@ -508,18 +527,18 @@ function drawHarm(rel, k) {
   const cw = w / HN, y = (db) => h - ((Math.max(-50, db) + 50) / 50) * (h - 6 * dpr);
   for (let n = 1; n <= HN; n++) {
     const x = (n - 1) * cw;
-    g.fillStyle = n % 2 ? '#86D3CD' : '#6FD39B';
+    g.fillStyle = n % 2 ? C.acc : C.acc2;
     g.beginPath(); const top = y(rel[n - 1]);
     g.roundRect ? g.roundRect(x + cw * 0.2, top, cw * 0.6, h - top, 3 * dpr) : g.rect(x + cw * 0.2, top, cw * 0.6, h - top); g.fill();
     const t = SHAPES[k].h(n), tdb = t > 0 ? 20 * Math.log10(t) : -50;
-    g.fillStyle = '#F2C14E'; g.beginPath(); g.arc(x + cw / 2, y(tdb), 3.5 * dpr, 0, Math.PI * 2); g.fill();
+    g.fillStyle = C.ink; g.beginPath(); g.arc(x + cw / 2, y(tdb), 3.5 * dpr, 0, Math.PI * 2); g.fill();
   }
 }
 
 function drawShapeIcons() {
   document.querySelectorAll('#shapeChips div').forEach((d) => {
     const c = d.querySelector('canvas'), { g, w, h, dpr } = prep(c), f = SHAPES[d.dataset.s].f;
-    g.strokeStyle = '#E8FBF9'; g.lineWidth = 1.8 * dpr; g.lineJoin = 'round'; g.beginPath();
+    g.strokeStyle = C.ink; g.lineWidth = 1.8 * dpr; g.lineJoin = 'round'; g.beginPath();
     for (let i = 0; i <= 80; i++) { const t = (i / 80) * 2, x = (i / 80) * w, yy = h / 2 - f(t) * h * 0.38; i ? g.lineTo(x, yy) : g.moveTo(x, yy); }
     g.stroke();
   });
@@ -600,6 +619,8 @@ function fail(e) {
 }
 
 // ---------- knoppen ----------
+$('theme').onclick = () => applyTheme(THEMES[(THEMES.indexOf(currentTheme()) + 1) % 3]);
+applyTheme(currentTheme());
 $('start').onclick = () => openInput().catch(fail);
 $('demo').onclick = () => openDemo();
 $('dev').onclick = openPicker;

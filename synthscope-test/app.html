@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#031A1A">
+<meta name="theme-color" content="#121417" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#F7F8FA" media="(prefers-color-scheme: light)">
+<script>try{var t=localStorage.getItem('ss-theme');if(t=='dark'||t=='light')document.documentElement.dataset.theme=t}catch(e){}</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="SynthScope">
@@ -14,7 +16,10 @@
 <main>
   <header class="top">
     <h1>SynthScope</h1>
-    <button class="g pill" id="dev" aria-label="Ingang kiezen"><i id="dot"></i><span id="devName">Niet verbonden</span></button>
+    <div class="topr">
+      <button class="g icon" id="theme" aria-label="Weergave: automatisch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="8"></circle><path id="themeFill" d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"></path></svg></button>
+      <button class="g pill" id="dev" aria-label="Ingang kiezen"><i id="dot"></i><span id="devName">Geen ingang</span></button>
+    </div>
   </header>
 
   <section class="g card" id="connect">
