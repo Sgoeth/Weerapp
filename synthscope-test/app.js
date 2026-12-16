@@ -8,6 +8,8 @@ const USB_HINT = /s-?1|t-?8|roland|usb|aira/i;
 // ---------- instellingen (bewaard op het toestel) ----------
 const DEF = {
   theme: 'auto', speed: 'snel', zoom: 3, hist: 3, scale: 'auto', range: 'vol', explain: true,
+  // indeling per tab: eerste = groot, dan de twee kleine
+  slots: { synth: ['wave', 'spec', 'ptrack'], beat: ['kick', 'lanes', 'bands'], ab: ['spec', 'wave', 'change'] },
   show: { wave: true, shape: true, ptrack: true, sgram: true, spec: true, tiles: true, ab: true, change: true, btiles: true, lanes: true, kick: true, bands: true },
 };
 // snel = direct reageren, rustig = makkelijker aflezen
@@ -18,7 +20,14 @@ const SPEEDS = {
 };
 const RANGES = { vol: [30, 16000], bas: [30, 2000] };
 let S = load('ss-settings', DEF);
-S = Object.assign({}, DEF, S, { show: Object.assign({}, DEF.show, S.show || {}) });
+S = Object.assign({}, DEF, S, { show: Object.assign({}, DEF.show, S.show || {}), slots: JSON.parse(JSON.stringify(Object.assign({}, DEF.slots, S.slots || {}))) });
+const PANELS = { wave: 'Golf', shape: 'Vorm', ptrack: 'Toonhoogte over tijd', sgram: 'Spectrogram', spec: 'Spectrum', change: 'Wat veranderde', lanes: 'Wie speelt wanneer', kick: 'Kicks', bands: 'Laag / midden / hoog' };
+const SYNTH_P = ['wave', 'shape', 'ptrack', 'sgram', 'spec', 'change'];
+const VIEW_PANELS = { synth: SYNTH_P, ab: SYNTH_P, beat: ['kick', 'lanes', 'bands'] };
+for (const v in DEF.slots) { // kapotte of oude indeling herstellen
+  const s = S.slots[v];
+  if (!Array.isArray(s) || s.length !== 3 || new Set(s).size !== 3 || !s.every((k) => VIEW_PANELS[v].includes(k))) S.slots[v] = DEF.slots[v].slice();
+}
 function load(k, d) { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } }
 function save() { try { localStorage.setItem('ss-settings', JSON.stringify(S)); } catch (e) {} }
 
@@ -173,7 +182,8 @@ function setDevice(name, kind) { $('devName').textContent = name; $('dot').class
 
 function go() {
   $('connect').hidden = true;
-  $('tabs').hidden = false; $('dock').hidden = false;
+  $('tabs').hidden = false; $('dock').hidden = false; $('stage').hidden = false;
+  document.body.classList.add('live');
   showView(view);
   shapeSmooth = null; waveHist.length = 0; kickHist.length = 0; specOld = null; hits.length = 0; kickOnsets.length = 0;
   sgramReset = true; specPeak = null;
@@ -369,9 +379,10 @@ const norm01 = (db) => Math.max(0, Math.min(1, (db + 100) / 80));
 function axisLabels(g, w, h, dpr) {
   const marks = S.range === 'bas' ? [50, 100, 200, 500, 1000] : [50, 100, 200, 500, 1000, 2000, 5000, 10000];
   g.fillStyle = C.mute; g.font = 11 * dpr + 'px Figtree, sans-serif'; g.textBaseline = 'bottom';
+  let last = -1e9;
   for (const f of marks) {
-    const x = tOf(f) * w; if (x < 14 * dpr || x > w - 20 * dpr) continue;
-    g.fillText(f >= 1000 ? f / 1000 + 'k' : String(f), x - 8 * dpr, h);
+    const x = tOf(f) * w; if (x < 14 * dpr || x > w - 20 * dpr || x - last < 30 * dpr) continue; // klein beeld: labels niet over elkaar
+    g.fillText(f >= 1000 ? f / 1000 + 'k' : String(f), x - 8 * dpr, h); last = x;
   }
 }
 
@@ -494,17 +505,17 @@ function updateSynth(now) {
   const c = centroid(); smooth.cent = smooth.cent ? smooth.cent * 0.85 + c * 0.15 : c;
   const res = resonance(), sel = abSel();
 
-  if (S.show.wave) drawWave(smooth.f0, now); // laatst bekende toon bepaalt de breedte van het venster
-  if (S.show.shape) updateShape(f0 ? smooth.f0 : 0, now);
-  if (S.show.ptrack) drawTrack(now);
-  if (S.show.sgram) drawSgram();
-  if (S.show.spec) drawSpec(res, sel ? sel.spec : null);
+  if (vis('wave')) drawWave(smooth.f0, now); // laatst bekende toon bepaalt de breedte van het venster
+  updateShape(f0 ? smooth.f0 : 0, now); // altijd: A/B gebruikt de herkende vorm
+  if (vis('ptrack')) drawTrack(now);
+  if (vis('sgram')) drawSgram();
+  if (vis('spec')) drawSpec(res, sel ? sel.spec : null);
 
   if (f0) {
     const n = noteOf(smooth.f0), sign = n.cents > 0 ? '+' : '';
     $('tNote').innerHTML = n.name + '<em class="' + (Math.abs(n.cents) < 10 ? 'ok' : 'warn') + '">' + sign + n.cents + ' ct</em>';
     $('tNoteSub').textContent = fmtHz(smooth.f0) + (Math.abs(n.cents) < 10 ? ', zuiver' : ', iets ernaast');
-    $('noteSmall').textContent = n.name + ' · ' + fmtHz(smooth.f0);
+    $('noteSmall').textContent = n.name + ' · ' + fmtHz(smooth.f0) + (shapeBest ? ' · ' + shapeShort : '');
   }
   if (smooth.cent && env.level > -70) {
     $('tBright').textContent = fmtHz(smooth.cent);
@@ -518,14 +529,14 @@ function updateSynth(now) {
     if (specOld) explainChange(specOld.cent, smooth.cent, now);
     specOld = { s: spec.slice(), cent: smooth.cent }; specOldAt = now;
   }
-  if (S.show.change) drawDiff(specOld.s);
-  if (S.show.ab) updateAB(now);
+  if (vis('change')) drawDiff(specOld.s);
+  if (view === 'ab') updateAB(now);
 }
 const brightWord = (c) => (c < 400 ? 'dof en rond' : c < 1500 ? 'warm' : c < 4000 ? 'helder' : 'scherp');
 
 function updateBeat(now) {
-  if (S.show.lanes) drawLanes(now);
-  if (S.show.kick) drawKick();
+  if (vis('lanes')) drawLanes(now);
+  if (vis('kick')) drawKick();
   const b = bpm(); $('bBpm').textContent = b || '–';
   $('bKick').textContent = kickHz > 25 && kickHz < 200 ? Math.round(kickHz) + ' Hz' : '–';
   $('bDecay').textContent = kickShot ? 'decay ' + kickDecay + ' ms' : '–';
@@ -536,7 +547,7 @@ function updateBeat(now) {
 
 function loop() {
   const now = performance.now();
-  if (!frozen) { analyse(now); view === 'synth' ? updateSynth(now) : updateBeat(now); }
+  if (!frozen) { analyse(now); view === 'beat' ? updateBeat(now) : updateSynth(now); }
   raf = requestAnimationFrame(loop);
 }
 
@@ -560,7 +571,7 @@ const SHAPES = {
 function pw(d) { return (n) => Math.abs(Math.sin(Math.PI * n * d)) / (n * Math.sin(Math.PI * d)); }
 const PW_KEYS = { square: '50', p33: '33', pulse: '25', p16: '16', p12: '12' };
 const HN = 10;
-let shapeSmooth = null, shapeAt = 0, shapeBest = null;
+let shapeSmooth = null, shapeAt = 0, shapeBest = null, shapeShort = '';
 
 function harmonics(f0) {
   const bw = ctx.sampleRate / anFine.fftSize, out = [];
@@ -644,9 +655,10 @@ function updateShape(f0, now) {
   $('tagS135').classList.toggle('on', pct >= 35 && k === 's135');
   $('tagNoise').classList.toggle('on', noisy);
   const name = filt && (k === 'p16' || k === 'p12') ? 'Smalle puls' : SHAPES[k].name;
+  shapeShort = pct < 35 ? '' : name + (ruleOnly ? '' : ' ' + pct + '%'); // ook boven de golf tonen
   $('shapeConf').textContent = pct < 35 ? 'twijfel: gemengd of sterk gefilterd' : name + (noisy ? ' + ruis' : '') + (ruleOnly ? '' : ' · ' + pct + '% zeker');
   $('shapeText').textContent = SHAPES[k].say + (noisy ? ' Er zit ook ruis bij.' : '') + (filt ? ' Het filter staat flink dicht, dus de hoge boventonen zijn weg' + (k === 'p16' || k === 'p12' ? ': de precieze breedte is dan niet te zien.' : '.') : '');
-  drawHarm(shapeSmooth, k);
+  if (vis('shape')) drawHarm(shapeSmooth, k);
 }
 function drawHarm(rel, k) {
   const { g, w, h, dpr } = prep($('cHarm'));
@@ -871,7 +883,6 @@ const SETTINGS_UI = [
   { k: 'explain', t: 'Uitleg tonen', s: 'Zet uit als je weet wat alles betekent.', o: [[true, 'Aan'], [false, 'Uit']] },
   { k: 'theme', t: 'Weergave', s: 'Automatisch volgt je iPhone.', o: [['auto', 'Automatisch'], ['dark', 'Donker'], ['light', 'Licht']] },
 ];
-const BLOCKS = [['wave', 'Golf'], ['shape', 'Vorm'], ['ptrack', 'Toonhoogte over tijd'], ['sgram', 'Spectrogram'], ['spec', 'Spectrum'], ['tiles', 'Meetwaarden'], ['ab', 'A/B'], ['change', 'Wat veranderde'], ['btiles', 'Beat: waarden'], ['lanes', 'Beat: tijdlijn'], ['kick', 'Beat: kicks'], ['bands', 'Beat: laag/midden/hoog']];
 
 function renderSettings() {
   const body = $('setBody'); body.innerHTML = '';
@@ -887,20 +898,16 @@ function renderSettings() {
     box.appendChild(seg); body.appendChild(box);
   }
   const box = document.createElement('div'); box.className = 'set';
-  box.innerHTML = '<b>Blokken tonen</b><small>Stel je eigen scherm samen.</small>';
+  box.innerHTML = '<b>Indeling</b><small>Tik een klein beeld om het groot te maken. Met het rastericoon kies je welk beeld waar staat.</small>';
   const seg = document.createElement('div'); seg.className = 'seg';
-  for (const [k, lab] of BLOCKS) {
-    const b = document.createElement('button'); b.textContent = lab; b.setAttribute('aria-pressed', !!S.show[k]);
-    b.onclick = () => { S.show[k] = !S.show[k]; save(); applySettings(); renderSettings(); };
-    seg.appendChild(b);
-  }
-  box.appendChild(seg); body.appendChild(box);
+  const b = document.createElement('button'); b.textContent = 'Standaard indeling terugzetten';
+  b.onclick = () => { S.slots = JSON.parse(JSON.stringify(DEF.slots)); save(); layout(); b.textContent = 'Teruggezet'; };
+  seg.appendChild(b); box.appendChild(seg); body.appendChild(box);
 }
 
 function applySettings() {
   applyTheme();
   document.body.classList.toggle('noexplain', !S.explain);
-  document.querySelectorAll('[data-block]').forEach((el) => (el.hidden = !S.show[el.dataset.block]));
   if (an) an.smoothingTimeConstant = SPEEDS[S.speed].smooth;
   waveHist.length = 0; specPeak = null; sgramReset = true;
   requestAnimationFrame(drawShapeIcons);
@@ -916,13 +923,65 @@ function toggleFocus(card) {
   b.setAttribute('aria-label', on ? 'Terug' : b.dataset.label);
   b.innerHTML = on ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>' : b.dataset.icon;
   sgramReset = true; waveHist.length = 0;
+  requestAnimationFrame(drawShapeIcons);
 }
 
+function vis(k) { return S.slots[view].includes(k); }
 function showView(v) {
   view = v;
-  $('vSynth').hidden = v !== 'synth'; $('vBeat').hidden = v !== 'beat';
+  document.querySelectorAll('.card.focus').forEach((c) => toggleFocus(c));
   document.querySelectorAll('#tabs button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === v));
-  if (v === 'synth') { requestAnimationFrame(drawShapeIcons); sgramReset = true; }
+  layout();
+}
+// groot beeld bovenaan, twee kleine eronder (liggend: ernaast)
+function layout() {
+  const sl = S.slots[view];
+  document.querySelectorAll('.panel').forEach((p) => {
+    const i = sl.indexOf(p.dataset.p);
+    p.hidden = i < 0;
+    p.classList.toggle('big', i === 0); p.classList.toggle('small', i > 0);
+    p.style.gridArea = ['m', 'a', 'b'][i] || '';
+    p.setAttribute('aria-label', i > 0 ? PANELS[p.dataset.p] + ': tik om groot te maken' : PANELS[p.dataset.p]);
+  });
+  $('ab').hidden = view !== 'ab';
+  $('sTiles').hidden = view !== 'synth'; $('bTiles').hidden = view !== 'beat';
+  $('stageHint').hidden = view === 'ab';
+  sgramReset = true; specPeak = null;
+  requestAnimationFrame(drawShapeIcons);
+}
+function swapToMain(k) {
+  const sl = S.slots[view], i = sl.indexOf(k);
+  if (i <= 0) return;
+  [sl[0], sl[i]] = [sl[i], sl[0]]; save(); layout();
+}
+function openSlotPicker(k) {
+  const list = $('slotList'); list.innerHTML = '';
+  for (const n of VIEW_PANELS[view]) {
+    const b = document.createElement('button'), sl = S.slots[view];
+    const where = sl.indexOf(n);
+    b.textContent = PANELS[n] + (where === 0 ? '  · groot' : where > 0 ? '  · klein' : '');
+    b.setAttribute('aria-pressed', n === k);
+    b.onclick = () => {
+      const i = sl.indexOf(k), j = sl.indexOf(n);
+      if (j >= 0) [sl[i], sl[j]] = [sl[j], sl[i]]; else sl[i] = n;
+      save(); layout(); $('slotDlg').close();
+    };
+    list.appendChild(b);
+  }
+  $('slotDlg').showModal();
+}
+const PICK_BTN = '<button class="mini" data-pick aria-label="Ander beeld kiezen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"></path></svg></button>';
+const FOCUS_BTN = '<button class="mini" data-focus aria-label="Volledig scherm"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"></path></svg></button>';
+function initPanels() {
+  document.querySelectorAll('.panel').forEach((p) => {
+    const lab = p.querySelector('.lab');
+    let r = lab.querySelector('.r');
+    if (!r) { r = document.createElement('span'); r.className = 'r'; if (lab.children[1]) r.appendChild(lab.children[1]); lab.appendChild(r); }
+    if (!r.querySelector('[data-focus]')) r.insertAdjacentHTML('beforeend', FOCUS_BTN);
+    r.querySelector('[data-focus]').insertAdjacentHTML('beforebegin', PICK_BTN);
+    r.querySelector('[data-pick]').onclick = () => openSlotPicker(p.dataset.p);
+    p.addEventListener('click', (e) => { if (!e.target.closest('button') && p.classList.contains('small')) swapToMain(p.dataset.p); });
+  });
 }
 function fail(e) { alert('Geen toegang tot geluid (' + e.name + '). Sta de microfoon toe in Safari en probeer opnieuw.'); }
 
@@ -936,8 +995,12 @@ $('setClose').onclick = () => $('setDlg').close();
 document.querySelectorAll('#tabs button').forEach((b) => (b.onclick = () => showView(b.dataset.v)));
 $('freeze').onclick = () => { frozen = !frozen; $('freeze').setAttribute('aria-pressed', frozen); $('freeze').textContent = frozen ? 'Verder' : 'Stilzetten'; };
 $('rec').onclick = toggleRec;
-$('showRecs').onclick = () => { $('recs').hidden = !$('recs').hidden; renderRecs(); if (!$('recs').hidden) $('recs').scrollIntoView({ behavior: 'smooth' }); };
+$('showRecs').onclick = () => { $('recs').hidden = !$('recs').hidden; renderRecs(); };
 $('abSave').onclick = abSave;
+initPanels();
+addEventListener('resize', () => requestAnimationFrame(drawShapeIcons)); // draaien of volledig scherm
+$('slotClose').onclick = () => $('slotDlg').close();
+$('recsClose').onclick = () => ($('recs').hidden = true);
 document.querySelectorAll('[data-focus]').forEach((b) => {
   b.dataset.label = b.getAttribute('aria-label'); b.dataset.icon = b.innerHTML;
   b.onclick = () => toggleFocus(b.closest('.card'));

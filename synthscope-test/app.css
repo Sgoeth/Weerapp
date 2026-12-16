@@ -7,8 +7,7 @@
 html{-webkit-text-size-adjust:100%}
 body{margin:0;min-height:100vh;color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;background:linear-gradient(170deg,var(--bg1),var(--bg2)) fixed var(--bg2);-webkit-tap-highlight-color:transparent}
 main{max-width:560px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 16px) 14px calc(env(safe-area-inset-bottom) + 120px);display:flex;flex-direction:column;gap:12px}
-#vSynth,#vBeat{display:flex;flex-direction:column;gap:12px}
-#vSynth[hidden],#vBeat[hidden],[hidden]{display:none!important}
+[hidden]{display:none!important}
 h1{flex:none;font:700 25px/1.1 'Bricolage Grotesque',sans-serif;margin:0}
 .g{background:var(--glass);-webkit-backdrop-filter:blur(24px) saturate(170%);backdrop-filter:blur(24px) saturate(170%);border:1px solid var(--edge);box-shadow:var(--shadow),inset 0 1px 0 var(--hi)}
 .card{border-radius:26px;padding:14px}
@@ -112,3 +111,55 @@ dialog.g{background:var(--dlg);-webkit-backdrop-filter:none;backdrop-filter:none
 .tags span.n.on{background:rgba(124,196,255,.18);color:var(--acc2)}
 #trackText.acc{color:var(--acc);font-weight:600;max-width:62%;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .key{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}.key.k1{background:var(--acc)}.key.k2{background:var(--acc2)}
+
+/* ---------- indeling: groot beeld + twee kleine, zonder scrollen ---------- */
+body.live{overflow:hidden}
+body.live main{height:100vh;height:100dvh;gap:8px;padding-bottom:calc(env(safe-area-inset-bottom) + 98px)}
+.stage{flex:1 1 0;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:minmax(0,1.75fr) minmax(0,1fr);grid-template-areas:"m m" "a b";gap:8px}
+.panel{display:flex;flex-direction:column;min-height:0;overflow:hidden;padding:10px 12px;border-radius:22px}
+.panel>canvas{flex:1 1 0;height:0!important;min-height:24px}
+.panel .lab{flex:none;align-items:center;margin-bottom:4px}
+.panel .lab>:first-child{flex:none}
+.panel .lab .r{min-width:0;overflow:hidden}
+.panel .lab .r>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.panel .hint,.panel .say{flex:none}
+.panel.small{cursor:pointer;padding:8px 10px;border-radius:18px;transition:transform .15s}
+.panel.small:active{transform:scale(.97)}
+.panel.small .lab{font-size:11.5px;gap:6px}
+.panel.small .explain,.panel.small .hint,.panel.small .say,.panel.small .shapes,.panel.small .pw,.panel.small .tags,.panel.small [data-focus],.panel.small .lab~.lab{display:none!important}
+.panel.small .mini{min-height:26px;width:28px;border-radius:8px}
+.panel.small .mini svg{width:14px;height:14px}
+.panel.small .bands{gap:4px 6px;grid-template-columns:44px 1fr;font-size:11px}
+.panel.small #diffText{display:none}
+.panel .bands{flex:1;align-content:center}
+.panel.big .shapes canvas{height:26px}
+.panel.big .say{font-size:13.5px;margin-top:6px}
+.stagehint{margin:-2px 4px 0;font-size:11.5px;flex:none}
+/* meetwaarden als smalle strook */
+.tiles.strip{flex:none;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.tiles.three.strip{grid-template-columns:repeat(3,minmax(0,1fr))}
+.strip .tile{padding:6px 8px;border-radius:14px}
+.strip .tile small{font-size:11px}
+.strip .tile b{font-size:16px}
+.strip .tile b em{font-size:11px;margin-left:2px}
+.strip .tile b~small{display:none}
+body.live #ab{flex:none;padding:10px 12px}
+/* opnames als blad onderin */
+#recs{position:fixed;left:0;right:0;bottom:0;z-index:55;max-height:70vh;overflow:auto;border-radius:26px 26px 0 0;background:var(--dlg);padding:14px 14px calc(env(safe-area-inset-bottom) + 18px);max-width:560px;margin:0 auto}
+/* liggend: groot beeld links, kleine rechts, waarden en knoppen in een kolom */
+@media (orientation:landscape) and (max-height:600px){
+  body.live main{max-width:none;display:grid;grid-template-columns:minmax(0,1fr) 250px;grid-template-rows:auto minmax(0,1fr) 84px;gap:8px 10px;padding:calc(env(safe-area-inset-top) + 8px) calc(env(safe-area-inset-right) + 12px) calc(env(safe-area-inset-bottom) + 8px) calc(env(safe-area-inset-left) + 12px)}
+  body.live header.top{grid-column:1;grid-row:1}
+  body.live #tabs{grid-column:2;grid-row:1}
+  body.live #tabs button{min-height:34px;font-size:14px}
+  body.live .stage{grid-column:1;grid-row:2/4;grid-template-columns:minmax(0,1.8fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"m a" "m b"}
+  body.live #sTiles,body.live #bTiles,body.live #ab{grid-column:2;grid-row:2;align-self:start;max-height:100%;overflow:auto}
+  body.live .tiles.strip{grid-template-columns:repeat(2,minmax(0,1fr))}
+  body.live .stagehint{display:none}
+  body.live h1{font-size:21px}
+  body.live .top button{min-height:38px}
+  .dock{left:auto;right:calc(env(safe-area-inset-right) + 12px);width:250px;padding:0 0 calc(env(safe-area-inset-bottom) + 10px);background:none;gap:8px}
+  .dock>.g{min-height:46px;font-size:14px;padding:0 8px}
+  .rec{width:60px;height:60px}.rec span{width:46px;height:46px}
+}
+.card.focus [data-pick]{display:none}
