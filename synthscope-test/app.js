@@ -65,6 +65,8 @@ function applyTheme() {
   const de = document.documentElement;
   if (S.theme === 'auto') delete de.dataset.theme; else de.dataset.theme = S.theme;
   if (S.accent === 'amber') delete de.dataset.accent; else de.dataset.accent = S.accent;
+  const tc = { black: '#000000', dark: '#121417', light: '#F7F8FA' }[S.theme];
+  document.querySelectorAll('meta[name=theme-color]').forEach((m) => (tc ? m.setAttribute('content', tc) : m.setAttribute('content', m.media.includes('light') ? '#F7F8FA' : '#121417')));
   readColors();
 }
 matchMedia('(prefers-color-scheme: light)').addEventListener('change', readColors);
@@ -76,7 +78,7 @@ let tdW, tdLong, spec, specView, specLin, specFine, specOld = null, specOldAt = 
 const recs = [];
 
 async function setupCtx() {
-  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+  if (!ctx) { ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' }); ctx.onstatechange = recover; }
   if (ctx.state === 'suspended') await ctx.resume();
   // drie 'meters' op hetzelfde signaal:
   anT = ctx.createAnalyser(); anT.fftSize = 8192; // golf, piek, toonhoogte: altijd de nieuwste samples
@@ -101,9 +103,45 @@ async function openInput(deviceId) {
   await setupCtx();
   src = ctx.createMediaStreamSource(stream);
   connectAll(src);
-  const label = stream.getAudioTracks()[0].label || 'Ingang';
+  const track = stream.getAudioTracks()[0], label = track.label || 'Ingang';
+  curInput = { id: deviceId || track.getSettings().deviceId || null, label };
+  track.onended = () => lostInput();
   setDevice(label, USB_HINT.test(label) ? 'usb' : 'mic');
   go();
+}
+
+// ---------- onderbrekingen en losgekoppelde ingang ----------
+// iOS pauzeert het geluid bij een telefoontje, Siri, vergrendelen of een andere app.
+let curInput = null, recovering = false;
+async function recover() {
+  if (!ctx || recovering || document.visibilityState !== 'visible' || !document.body.classList.contains('live')) return;
+  recovering = true;
+  try {
+    if (stream && stream.getAudioTracks().some((t) => t.readyState === 'ended')) await openInput(curInput && curInput.id).catch(() => lostInput());
+    if (ctx.state !== 'running') await ctx.resume().catch(() => {});
+  } finally { recovering = false; }
+  $('pausedNote').hidden = ctx.state === 'running';
+}
+document.addEventListener('visibilitychange', recover);
+addEventListener('pageshow', recover);
+document.addEventListener('pointerdown', () => { if (ctx && ctx.state !== 'running') recover(); }); // soms mag hervatten pas na een tik
+if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', async () => {
+  if (!stream || !curInput) return;
+  let devs = []; try { devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput'); } catch (e) { return; }
+  const usb = USB_HINT.test(curInput.label);
+  const still = devs.some((d) => (usb ? d.label === curInput.label : d.deviceId === curInput.id || !curInput.id));
+  if (!still) lostInput();
+});
+function lostInput() {
+  if (!stream) return;
+  if (rec) rec.stop();
+  stopAll(); curInput = null;
+  document.body.classList.remove('live');
+  $('stage').hidden = true; $('tabs').hidden = true; $('dock').hidden = true; $('ab').hidden = true; $('sTiles').hidden = true; $('bTiles').hidden = true; $('stageHint').hidden = true;
+  $('connect').hidden = false; $('connectMsg').hidden = false;
+  $('connectMsg').textContent = 'De ingang is weggevallen (kabel los of apparaat uit). Sluit opnieuw aan en tik op Start.' + (recs.length ? ' Je opnames staan nog onder Opnames.' : '');
+  setDevice('Geen ingang', '');
+  cancelAnimationFrame(raf); keepAwake();
 }
 
 async function openDemo() {
@@ -189,7 +227,7 @@ function stopAll() {
 function setDevice(name, kind) { $('devName').textContent = name; $('dot').className = kind; }
 
 function go() {
-  $('connect').hidden = true;
+  $('connect').hidden = true; $('connectMsg').hidden = true; $('pausedNote').hidden = true;
   $('tabs').hidden = false; $('dock').hidden = false; $('stage').hidden = false;
   document.body.classList.add('live'); keepAwake();
   showView(view);
@@ -265,7 +303,7 @@ function analyse(now) {
     const db = 20 * Math.log10(e[k] + 1e-12), avgDb = 20 * Math.log10(b.avg + 1e-12);
     if (db > avgDb + 6 && db > -95 && now - b.last > 110) {
       b.last = now; hits.push({ k, t: now, v: e[k] });
-      if (k === 'low') onKick(now);
+      if (k === 'low' && view === 'beat') onKick(now); // in Synth zijn lage tonen basnoten, geen kicks
     }
     b.avg = b.avg * 0.92 + e[k] * 0.08; b.now = e[k];
   }
@@ -398,7 +436,7 @@ function drawSpec(res, saved) {
   const c = $('cSpec'), { g, w, h, dpr } = prep(c);
   const bw = ctx.sampleRate / an.fftSize, cols = Math.max(24, Math.floor(w / (6 * dpr))), ch = h - 14 * dpr;
   if (!specPeak || specPeak.length !== cols) specPeak = new Float32Array(cols);
-  const fall = S.speed === 'rustig' ? 0.004 : S.speed === 'normaal' ? 0.008 : 0.015;
+  const fall = (S.speed === 'rustig' ? 0.004 : S.speed === 'normaal' ? 0.008 : 0.015) * (frameDt / 16.7);
   const line = S.specStyle === 'line', pts = [];
   for (let c2 = 0; c2 < cols; c2++) {
     const f0 = fAt(c2 / cols), f1 = fAt((c2 + 1) / cols);
@@ -428,7 +466,7 @@ function drawSpec(res, saved) {
 }
 
 // ---------- spectrogram (waterval) ----------
-let sgramReset = true, sgImg = null;
+let sgramReset = true, sgImg = null, sgAcc = 0;
 function drawSgram() {
   const c = $('cSgram'), dpr = window.devicePixelRatio || 1;
   const w = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr);
@@ -439,7 +477,8 @@ function drawSgram() {
     g.fillStyle = 'rgb(' + LUT[0] + ',' + LUT[1] + ',' + LUT[2] + ')'; g.fillRect(0, 0, w, h);
     sgImg = g.createImageData(1, h);
   }
-  const step = Math.max(1, Math.round(dpr)); // pixels per beeld: ±6 tot 8 sec in beeld
+  sgAcc += (frameDt / 1000) * 60 * Math.max(1, Math.round(dpr)); // vaste snelheid in pixels per seconde
+  const step = Math.floor(sgAcc); if (!step) return; sgAcc -= step;
   g.drawImage(c, -step, 0);
   const bw = ctx.sampleRate / an.fftSize, d = sgImg.data;
   for (let y = 0; y < h; y++) {
@@ -562,9 +601,13 @@ function updateBeat(now) {
   $('mLow').style.width = m(bands.low.now); $('mMid').style.width = m(bands.mid.now); $('mHigh').style.width = m(bands.high.now);
 }
 
+let lastFrame = 0, frameDt = 16.7;
 function loop() {
   const now = performance.now();
-  if (!frozen) { analyse(now); view === 'beat' ? updateBeat(now) : updateSynth(now); }
+  if (now - lastFrame >= 12) { // 120 Hz-scherm: elk tweede beeld, zodat alles even snel loopt als getest (60 per sec) en de batterij spaart
+    frameDt = Math.min(100, now - lastFrame); lastFrame = now;
+    if (!frozen) { analyse(now); view === 'beat' ? updateBeat(now) : updateSynth(now); }
+  }
   raf = requestAnimationFrame(loop);
 }
 
@@ -832,13 +875,13 @@ function updateAB(now) {
 }
 
 // ---------- opnemen ----------
-let rec = null, recParts = [], recStart = 0;
+let rec = null, recParts = [], recStart = 0, recDest = null, recUrls = [];
 function toggleRec() {
   if (rec) { rec.stop(); return; }
   if (!ctx) return;
   const mime = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
   let s = stream;
-  if (!s) { const d = ctx.createMediaStreamDestination(); anT.connect(d); s = d.stream; } // demo opnemen
+  if (!s) { recDest = ctx.createMediaStreamDestination(); anT.connect(recDest); s = recDest.stream; } // demo opnemen
   rec = new MediaRecorder(s, mime ? { mimeType: mime, audioBitsPerSecond: 256000 } : undefined);
   recParts = []; recStart = Date.now();
   rec.ondataavailable = (e) => e.data.size && recParts.push(e.data);
@@ -846,6 +889,7 @@ function toggleRec() {
     const blob = new Blob(recParts, { type: rec.mimeType || mime });
     const ext = blob.type.includes('webm') ? 'webm' : 'm4a';
     recs.unshift({ blob, name: 'synthscope-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.' + ext, secs: Math.round((Date.now() - recStart) / 1000) });
+    if (recDest) { try { anT.disconnect(recDest); } catch (e) {} recDest = null; }
     rec = null; $('rec').classList.remove('on'); $('rec').setAttribute('aria-label', 'Opnemen');
     renderRecs(); $('recs').hidden = false;
   };
@@ -853,21 +897,23 @@ function toggleRec() {
 }
 function renderRecs() {
   const ul = $('recList'); ul.innerHTML = '';
+  recUrls.forEach((u) => URL.revokeObjectURL(u)); recUrls = [];
   if (!recs.length) { ul.innerHTML = '<li>Nog geen opnames. Tik op de rode knop.</li>'; return; }
   recs.forEach((r) => {
     const li = document.createElement('li');
-    const a = document.createElement('audio'); a.controls = true; a.src = URL.createObjectURL(r.blob);
-    const t = document.createElement('div'); t.textContent = r.name + ' · ' + r.secs + ' sec';
-    const b = document.createElement('button'); b.textContent = 'Bewaar of deel'; b.onclick = () => share(r);
+    const a = document.createElement('audio'); a.controls = true; a.src = URL.createObjectURL(r.blob); recUrls.push(a.src);
+    const t = document.createElement('div'); t.textContent = r.name + ' · ' + r.secs + ' sec' + (r.saved ? ' · bewaard' : '');
+    const b = document.createElement('button'); b.textContent = r.saved ? 'Nog een keer delen' : 'Bewaar of deel'; b.onclick = () => share(r);
     li.append(t, a, b); ul.appendChild(li);
   });
 }
 async function share(r) {
   const file = new File([r.blob], r.name, { type: r.blob.type });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: r.name }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.share({ files: [file], title: r.name }); r.saved = true; renderRecs(); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
   const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = r.name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000); r.saved = true; renderRecs();
 }
 
 // ---------- ingang kiezen ----------
@@ -972,6 +1018,7 @@ function toggleFocus(card) {
 
 function vis(k) { return S.layout === 'list' ? VIEW_PANELS[view].includes(k) : S.slots[view].includes(k); }
 function showView(v) {
+  if (v === 'beat' && view !== 'beat') kickOnsets.length = 0; // tempo opnieuw meten
   view = v;
   document.querySelectorAll('.card.focus').forEach((c) => toggleFocus(c));
   document.querySelectorAll('#tabs button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === v));
@@ -1039,7 +1086,15 @@ function initPanels() {
     p.addEventListener('click', (e) => { if (!e.target.closest('button') && p.classList.contains('small')) swapToMain(p.dataset.p); });
   });
 }
-function fail(e) { alert('Geen toegang tot geluid (' + e.name + '). Sta de microfoon toe in Safari en probeer opnieuw.'); }
+function fail(e) {
+  const why = {
+    NotAllowedError: 'Geen toestemming voor geluid. Sta de microfoon toe in Safari (aA-knop in de adresbalk, Website-instellingen) en probeer opnieuw.',
+    NotFoundError: 'Geen ingang gevonden. Sluit je S-1 of T-8 aan (S-1 op batterij) en probeer opnieuw.',
+    OverconstrainedError: 'Deze ingang is er niet meer. Kies een andere via de knop rechtsboven.',
+    NotReadableError: 'De ingang is bezet door een andere app. Sluit die app en probeer opnieuw.',
+  };
+  alert(why[e.name] || 'Geen toegang tot geluid (' + e.name + '). Probeer opnieuw.');
+}
 
 // ---------- knoppen ----------
 $('start').onclick = () => openInput().catch(fail);
@@ -1053,6 +1108,7 @@ $('freeze').onclick = () => { frozen = !frozen; $('freeze').setAttribute('aria-p
 $('rec').onclick = toggleRec;
 $('showRecs').onclick = () => { $('recs').hidden = !$('recs').hidden; renderRecs(); };
 $('abSave').onclick = abSave;
+addEventListener('beforeunload', (e) => { if (recs.some((r) => !r.saved)) { e.preventDefault(); e.returnValue = ''; } }); // opnames staan alleen in het geheugen
 initPanels();
 addEventListener('resize', () => requestAnimationFrame(drawShapeIcons)); // draaien of volledig scherm
 $('slotClose').onclick = () => $('slotDlg').close();

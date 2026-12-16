@@ -9,8 +9,11 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="SynthScope">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
 <title>SynthScope</title>
-<link rel="stylesheet" href="app.css?v=11">
+<link rel="stylesheet" href="app.css?v=12">
 </head>
 <body>
 <main>
@@ -23,6 +26,7 @@
   </header>
 
   <section class="g card" id="connect">
+    <p class="notice" id="connectMsg" role="alert" hidden></p>
     <b>Sluit je S-1 of T-8 aan</b>
     <ol>
       <li>S-1: aanzetten met <b>[C (EXIT)]</b> ingedrukt (batterijmodus).</li>
@@ -135,10 +139,13 @@
   </div>
 
   <section class="g card" id="recs" hidden>
+    <p class="recnote">Opnames blijven alleen staan tot je de app sluit. Tik op Bewaar of deel om ze te houden.</p>
     <div class="lab"><b style="color:var(--ink);font-size:16px">Opnames</b><button class="mini" id="recsClose" aria-label="Opnames sluiten"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
     <ul id="recList"></ul>
   </section>
 </main>
+
+<div id="pausedNote" role="status" hidden>Geluid gepauzeerd door iOS. Tik ergens om verder te gaan.</div>
 
 <footer class="dock" id="dock" hidden>
   <button class="g" id="freeze" aria-pressed="false">Stilzetten</button>
@@ -163,6 +170,6 @@
   <div id="setBody"></div>
   <button class="main" id="setClose">Klaar</button>
 </dialog>
-<script src="app.js?v=11"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>
