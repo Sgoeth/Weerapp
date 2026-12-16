@@ -2,90 +2,12 @@
 <html lang="nl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#031A1A">
-<title>SynthScope · USB-test</title>
-<style>
-@font-face{font-family:'Bricolage Grotesque';font-weight:700;font-display:swap;src:url(../fonts/bricolage-700.woff2) format('woff2')}
-@font-face{font-family:Figtree;font-weight:400 700;font-display:swap;src:url(../fonts/figtree.woff2) format('woff2')}
-:root{--ink:#E8FBF9;--mute:#A8D1CD;--acc:#86D3CD;--good:#6FD39B;--warn:#F2C14E;--bad:#FF8A7E;--glass:rgba(255,255,255,.075);--edge:rgba(255,255,255,.2);color-scheme:dark}
-*{box-sizing:border-box}
-body{margin:0;min-height:100vh;color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;background:linear-gradient(165deg,#031A1A,#06302E 50%,#0B4A47) fixed #06302E}
-main{max-width:560px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 20px) 14px calc(env(safe-area-inset-bottom) + 32px);display:flex;flex-direction:column;gap:12px}
-h1{font:700 28px/1.1 'Bricolage Grotesque',sans-serif;margin:0}
-.card{background:var(--glass);-webkit-backdrop-filter:blur(24px) saturate(170%);backdrop-filter:blur(24px) saturate(170%);border:1px solid var(--edge);border-radius:24px;padding:14px;box-shadow:0 14px 44px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.3)}
-.mute{color:var(--mute);font-size:14px;margin:0}
-button,select{font:600 15px Figtree,sans-serif;color:var(--ink);background:var(--glass);border:1px solid var(--edge);border-radius:99px;min-height:48px;padding:0 18px}
-button.main{background:var(--acc);color:#032827;border-color:var(--acc);width:100%;font-size:17px}
-button:disabled{opacity:.45}
-select{width:100%;appearance:none;-webkit-appearance:none}
-ol{margin:6px 0 0;padding-left:20px;font-size:14.5px}
-ol li{margin:3px 0}
-canvas{width:100%;height:150px;display:block}
-.meter{height:12px;border-radius:99px;background:rgba(255,255,255,.1);overflow:hidden}
-.meter div{height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,var(--good),var(--acc) 75%,var(--warn))}
-.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px}
-.kv span{color:var(--mute)}
-.verdict{font-weight:700;font-size:17px;margin:0}
-.ok{color:var(--good)}.warn{color:var(--warn)}.bad{color:var(--bad)}
-.row{display:flex;gap:8px}.row>*{flex:1}
-audio{width:100%;margin-top:8px}
-[hidden]{display:none!important}
-</style>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SynthScope is verhuisd</title>
+<meta http-equiv="refresh" content="0; url=/synthscope/test/">
+<script>location.replace('/synthscope/test/' + location.hash)</script>
 </head>
-<body>
-<main>
-  <h1>USB-test</h1>
-  <p class="mute">Checkt of je iPhone het geluid van de S-1 of T-8 via USB-C binnenkrijgt.</p>
-
-  <section class="card">
-    <b>Zo doe je het</b>
-    <ol>
-      <li>S-1: zet hem aan terwijl je <b>[C (EXIT)]</b> ingedrukt houdt (batterijmodus).</li>
-      <li>Sluit de S-1 of T-8 met een USB-C-kabel aan op je iPhone.</li>
-      <li>Tik op Start en geef toegang tot de microfoon.</li>
-      <li>Speel een noot of start een beat.</li>
-    </ol>
-  </section>
-
-  <a href="app.html?v=12" style="color:var(--acc);font-weight:600;text-align:center">Naar de app →</a>
-  <button class="main" id="start">Start</button>
-
-  <section class="card" id="live" hidden>
-    <p class="verdict" id="verdict">…</p>
-    <div class="kv" style="margin-top:8px">
-      <span>Ingang</span><b id="label">–</b>
-      <span>Samplerate</span><b id="rate">–</b>
-      <span>Kanalen</span><b id="ch">–</b>
-    </div>
-    <label class="mute" for="pick" style="display:block;margin:10px 0 4px">Andere ingang kiezen</label>
-    <select id="pick"></select>
-  </section>
-
-  <section class="card" id="scope" hidden>
-    <canvas id="wave" aria-label="Live golfvorm"></canvas>
-    <div style="display:flex;align-items:center;gap:10px;margin-top:8px">
-      <div class="meter" style="flex:1"><div id="lvl"></div></div>
-      <b id="db" style="font-variant-numeric:tabular-nums;min-width:64px;text-align:right">–</b>
-    </div>
-  </section>
-
-  <section class="card" id="rec" hidden>
-    <b>Opnametest</b>
-    <p class="mute">Neemt 5 seconden op. Luister terug en bewaar als bestand.</p>
-    <div class="row" style="margin-top:8px">
-      <button id="recBtn">Neem 5 sec op</button>
-      <button id="dl" disabled>Bewaar</button>
-    </div>
-    <audio id="play" controls hidden></audio>
-  </section>
-
-  <section class="card">
-    <b>Laat me weten</b>
-    <p class="mute">Wat staat er bij "Ingang", zie je de golf bewegen als je speelt, en werkt de opname? Een screenshot is genoeg.</p>
-    <p class="mute" id="env" style="margin-top:6px;font-size:12.5px"></p>
-  </section>
-</main>
-<script src="test.js"></script>
+<body style="font-family:system-ui,sans-serif;padding:24px">
+<p>SynthScope is verhuisd naar <a href="/synthscope/test/">sgoeth.github.io/synthscope</a>.</p>
 </body>
 </html>
