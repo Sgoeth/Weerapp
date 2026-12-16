@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#031A1A">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="SynthScope">
+<title>SynthScope</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main>
+  <header class="top">
+    <h1>SynthScope</h1>
+    <button class="g pill" id="dev" aria-label="Ingang kiezen"><i id="dot"></i><span id="devName">Niet verbonden</span></button>
+  </header>
+
+  <section class="g card" id="connect">
+    <b>Sluit je S-1 of T-8 aan</b>
+    <ol>
+      <li>S-1: aanzetten met <b>[C (EXIT)]</b> ingedrukt (batterijmodus).</li>
+      <li>USB-C-kabel in je iPhone.</li>
+      <li>Tik op Start en sta microfoon toe.</li>
+    </ol>
+    <div class="row">
+      <button class="main" id="start">Start</button>
+      <button id="demo">Demo</button>
+    </div>
+  </section>
+
+  <nav class="g tabs" id="tabs" hidden>
+    <button aria-pressed="true" data-v="synth">Synth</button>
+    <button aria-pressed="false" data-v="beat">Beat</button>
+  </nav>
+
+  <!-- A + B: synth -->
+  <div id="vSynth" hidden>
+    <section class="g card">
+      <div class="lab"><span>Golfvorm</span><span id="noteSmall">–</span></div>
+      <canvas id="cWave" style="height:170px" aria-label="Live golfvorm"></canvas>
+      <p class="hint">Lichte lijn = 2 sec geleden. Zo zie je wat je knop deed.</p>
+    </section>
+    <section class="g card">
+      <div class="lab"><span>Spectrum</span><span id="centSmall">–</span></div>
+      <canvas id="cSpec" style="height:120px" aria-label="Spectrum"></canvas>
+      <div class="axis"><span>50</span><span>200</span><span>1k</span><span>5k</span><span>20k Hz</span></div>
+    </section>
+    <div class="tiles">
+      <div class="g tile"><small>Noot</small><b id="tNote">–</b><small id="tNoteSub">speel een noot</small></div>
+      <div class="g tile"><small>Helderheid</small><b id="tBright">–</b><small id="tBrightSub">waar de klank zit</small></div>
+      <div class="g tile"><small>Decay</small><b id="tDecay">–</b><small>hoe snel hij wegsterft</small></div>
+      <div class="g tile"><small>Piek</small><b id="tPeak">–</b><small id="tPeakSub">onder −1 dB blijven</small></div>
+    </div>
+    <section class="g card" id="change">
+      <div class="lab"><b style="color:var(--ink)">Wat er net veranderde</b><span>2 sec</span></div>
+      <canvas id="cDiff" style="height:80px" aria-label="Spectrum nu en 2 seconden geleden"></canvas>
+      <p id="diffText" class="say">Draai aan een knop en kijk hier.</p>
+    </section>
+  </div>
+
+  <!-- C: beat -->
+  <div id="vBeat" hidden>
+    <div class="tiles three">
+      <div class="g tile"><small>Tempo</small><b id="bBpm">–</b></div>
+      <div class="g tile"><small>Kick-toon</small><b id="bKick">–</b></div>
+      <div class="g tile"><small>Piek</small><b id="bPeak">–</b></div>
+    </div>
+    <section class="g card">
+      <div class="lab"><span>Wie speelt wanneer</span><span>laatste 4 sec</span></div>
+      <canvas id="cLanes" style="height:120px" aria-label="Kick, clap en hats in de tijd"></canvas>
+    </section>
+    <section class="g card">
+      <div class="lab"><span>Laatste kick ingezoomd</span><span id="bDecay">–</span></div>
+      <canvas id="cKick" style="height:120px" aria-label="Golfvorm van de laatste kick"></canvas>
+      <p class="hint">Gele lijn = hoe snel de kick wegsterft. Draai aan Decay en zie hem korter worden.</p>
+    </section>
+    <section class="g card bands">
+      <span>Laag</span><div class="meter"><div id="mLow" style="background:var(--acc)"></div></div>
+      <span>Midden</span><div class="meter"><div id="mMid" style="background:var(--good)"></div></div>
+      <span>Hoog</span><div class="meter"><div id="mHigh" style="background:var(--purple)"></div></div>
+    </section>
+  </div>
+
+  <section class="g card" id="recs" hidden>
+    <b>Opnames</b>
+    <ul id="recList"></ul>
+  </section>
+</main>
+
+<footer class="dock" id="dock" hidden>
+  <button class="g" id="freeze" aria-pressed="false">Stilzetten</button>
+  <button class="rec" id="rec" aria-label="Opnemen"><span></span></button>
+  <button class="g" id="showRecs">Opnames</button>
+</footer>
+
+<dialog id="pickDlg" class="g">
+  <b>Ingang</b>
+  <div id="pickList"></div>
+  <button id="pickClose">Sluiten</button>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>
