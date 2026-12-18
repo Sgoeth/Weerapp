@@ -1,0 +1,52 @@
+<!doctype html><html lang="nl"><head><meta charset="utf-8"><title>Apparaten: 3 varianten</title><style>
+:root{--bg:#0D0E0F;--p:#16181A;--e:#2A2E32;--t:#E9EAE7;--d:#9DA2A6;--a:#F2A93B;--g:#6FCF97;--b:#7CC4FF}
+body{margin:0;background:#E6E7E4;font:14px/1.45 system-ui,sans-serif;padding:24px;display:flex;gap:28px}
+.col{width:375px}.col h2{font-size:16px;margin:0 0 4px;color:#111}.col p.u{margin:0 0 12px;color:#444;font-size:13px}
+.ph{background:var(--bg);color:var(--t);border-radius:28px;height:740px;overflow:hidden;padding:18px 16px;box-sizing:border-box;position:relative}
+.top{display:flex;align-items:center;gap:8px;font:600 13px ui-monospace,Menlo,monospace;letter-spacing:.12em;margin-bottom:14px}
+.lg{width:22px;height:22px;border-radius:5px;background:var(--a)}
+.pill{margin-left:auto;border:1px solid var(--e);border-radius:8px;padding:6px 10px;font:500 12px system-ui;letter-spacing:0}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--g);margin-right:6px}
+.card{background:var(--p);border:1px solid var(--e);border-radius:8px;padding:14px;margin-bottom:10px}
+.lab{font:600 10px system-ui;letter-spacing:.1em;text-transform:uppercase;color:var(--d);margin-bottom:8px}
+.h{font-size:20px;font-weight:700;margin:0 0 6px}.s{color:var(--d);font-size:13px;margin:0}
+.btn{background:var(--a);color:#111;font-weight:700;text-align:center;border-radius:8px;padding:12px;margin-top:12px}
+.chips{display:grid;grid-template-columns:1fr 1fr;gap:6px}.chip{border:1px solid var(--e);border-radius:7px;padding:8px 9px;font-size:12.5px}
+.chip.on{border-color:var(--a);color:var(--a)}.chip small{display:block;color:var(--d);font-size:11px}
+ol{margin:6px 0 0;padding-left:18px;color:#CFD2CE;font-size:13px}ol li{margin:3px 0}
+kbd{font:600 11px ui-monospace,Menlo;border:1px solid var(--e);border-radius:4px;padding:0 4px}
+.toast{border-left:3px solid var(--g);background:var(--p);border-radius:0 8px 8px 0;padding:10px 12px;margin-bottom:10px;font-size:13px}
+.wave{height:150px;border:1px solid var(--e);border-radius:8px;background:repeating-linear-gradient(90deg,transparent 0 38px,rgba(242,169,59,.5) 38px 40px);margin-bottom:10px}
+.row{display:flex;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid var(--e);font-size:13px}
+.bad{font-size:11px;border-radius:4px;padding:1px 6px;white-space:nowrap;align-self:center}
+.ok{color:var(--g);border:1px solid var(--g)}.mid{color:var(--a);border:1px solid var(--a)}.no{color:var(--b);border:1px solid var(--b)}
+.search{border:1px solid var(--e);border-radius:8px;padding:8px 10px;color:var(--d);margin-bottom:6px;font-size:13px}
+.rec{background:#111;color:#fff;font-size:11px;border-radius:4px;padding:2px 6px;margin-left:6px;vertical-align:2px}
+</style></head><body>
+
+<div class="col"><h2>A · Automatisch</h2><p class="u">Geen extra scherm. De app herkent het apparaat aan de USB-naam, opent de juiste tab en geeft een tip voor dat apparaat.</p>
+<div class="ph"><div class="top"><span class="lg"></span>TIMBRESCOPE<span class="pill"><span class="dot"></span>Digitakt II</span></div>
+<div class="toast"><b>Elektron Digitakt II herkend.</b> Beat staat open.<br><span style="color:var(--d)">Geen geluid? Kies in het System-menu USB AUDIO/MIDI.</span></div>
+<div class="wave"></div><div class="card"><div class="lab">Beat</div><p class="s">kick, swing en tempo zoals nu</p></div></div></div>
+
+<div class="col"><h2>B · "Wat sluit je aan?" <span class="rec">aanbevolen</span></h2><p class="u">Op het startscherm kies je je apparaat (of de app kiest hem zelf zodra hij herkend is). Je ziet meteen de stappen voor dát apparaat. Apparaten zonder USB-geluid krijgen de route via interface of microfoon.</p>
+<div class="ph"><div class="top"><span class="lg"></span>TIMBRESCOPE<span class="pill">Demo</span></div>
+<div class="card"><div class="lab">Wat sluit je aan?</div><div class="chips">
+<div class="chip">Roland S-1 / T-8<small>USB-C</small></div><div class="chip on">Elektron Digitakt II<small>USB-C</small></div>
+<div class="chip">TE EP-133 K.O. II<small>USB-C</small></div><div class="chip">Roland SP-404MKII<small>USB-C</small></div>
+<div class="chip">Korg volca<small>via interface</small></div><div class="chip">Ander apparaat …<small>zoeken</small></div></div></div>
+<div class="card"><div class="lab">Digitakt II aansluiten</div><ol><li>USB-C-datakabel, direct, geen hub.</li><li>Op de Digitakt: kies in het System-menu <b>USB AUDIO/MIDI</b>.</li><li>Tik Start. Beat gaat vanzelf open.</li></ol><div class="btn">Start</div></div>
+<p class="s" style="text-align:center">Of probeer de demo</p></div></div>
+
+<div class="col"><h2>C · Alleen een lijst</h2><p class="u">De huidige lijst in Instellingen wordt doorzoekbaar, met per apparaat een label en uitleg. Verder verandert er niets.</p>
+<div class="ph"><div class="top"><span class="lg"></span>INSTELLINGEN</div>
+<div class="lab">Met welke apparaten werkt het?</div><div class="search">Zoek apparaat …</div>
+<div class="row"><span>Roland S-1, T-8, J-6, E-4, P-6</span><span class="bad ok">USB-C</span></div>
+<div class="row"><span>Roland SP-404MKII</span><span class="bad ok">USB-C</span></div>
+<div class="row"><span>Elektron Digitakt II</span><span class="bad ok">USB-C</span></div>
+<div class="row"><span>TE EP-133 K.O. II</span><span class="bad mid">USB-C, instelling</span></div>
+<div class="row"><span>Polyend Tracker+</span><span class="bad mid">onzeker</span></div>
+<div class="row"><span>Roland TR-8S</span><span class="bad no">via interface</span></div>
+<div class="row"><span>Korg volca, drumlogue</span><span class="bad no">via interface</span></div>
+<div class="row"><span>Novation Circuit Rhythm</span><span class="bad no">via interface</span></div></div></div>
+</body></html>
