@@ -120,20 +120,20 @@ export function levels(url, alive) {
 // Vaste kleurtabel 'Universal Blue' van RainViewer: 1 dBZ per kleur. Regensterkte volgens Marshall-Palmer, net als het KNMI.
 const UB = '88ddee 6cd1eb 51c5e8 36bae5 1baee2 00a3e0 009ad5 0091ca 0088bf 007fb4 0077aa 0070a3 00699c 006295 005b8e 005588 005180 004e78 004a70 004768 ffee00 ffe000 ffd200 ffc500 ffb700 ffaa00 ff9f00 ff9500 ff8b00 ff8100 ff4400 f23600 e62800 d91b00 cd0d00 c10000 a80000 8f0000 760000 5d0000 ffaaff ff9fff ff95ff ff8bff ff81ff ff77ff ff6cff ff62ff ff58ff ff4dff ffffff'.split(' ');
 const dbz2lev = z => mm2lev((10 ** (z / 10) / 200) ** (1 / 1.6));
-let ubMap = null;
-export async function rainviewerFrames(z, [x0, y0, x1, y1]) {
+// toLev: van dBZ naar veldwaarde (Nederland en Europa: regensterkte, VS: dBZ)
+export async function rainviewerFrames(z, [x0, y0, x1, y1], toLev = dbz2lev) {
   const j = await (await fetch('https://api.rainviewer.com/public/weather-maps.json')).json(), S = 512, W = (x1 - x0 + 1) * S, H = (y1 - y0 + 1) * S;
-  if (!ubMap) { ubMap = new Map(); UB.forEach((h, i) => ubMap.set(parseInt(h, 16), dbz2lev(15 + i))); }
+  const ubMap = new Map(UB.map((h, i) => [parseInt(h, 16), toLev(15 + i)])), key = '/' + z + '/' + x0 + '/' + y0;
   const tile = u => new Promise((ok, no) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = () => no(new Error('radarbeeld niet geladen')); i.src = u; });
   const n = 2 ** z, lon = x => x / n * 360 - 180, lat = y => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) * 180 / Math.PI;
   const load = path => async () => {
-    if (levCache.has(path + z)) return levCache.get(path + z);
+    if (levCache.has(path + key)) return levCache.get(path + key);
     const c = document.createElement('canvas'); c.width = W; c.height = H; const cx = c.getContext('2d', { willReadFrequently: true }), jobs = [];
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) jobs.push(tile(j.host + path + '/512/' + z + '/' + x + '/' + y + '/2/0_0.png').then(i => cx.drawImage(i, (x - x0) * S, (y - y0) * S)));
     await Promise.all(jobs);
     const px = cx.getImageData(0, 0, W, H).data, L = new Uint8Array(W * H);
-    for (let i = 0, k = 0; i < px.length; i += 4, k++) { const a = px[i + 3]; if (a < 100) continue; L[k] = a === 255 ? ubMap.get(px[i] << 16 | px[i + 1] << 8 | px[i + 2]) || 0 : dbz2lev(5 + (a - 100) / 10); }
-    const r = { L, W, H }; levCache.set(path + z, r); return r;
+    for (let i = 0, k = 0; i < px.length; i += 4, k++) { const a = px[i + 3]; if (a < 100) continue; L[k] = a === 255 ? ubMap.get(px[i] << 16 | px[i + 1] << 8 | px[i + 2]) || 0 : toLev(5 + (a - 100) / 10); }
+    const r = { L, W, H }; levCache.set(path + key, r); return r;
   };
   return { frames: j.radar.past.map(p => ({ ts: p.time * 1000, kind: 'meting', load: load(p.path) })), bbox: [lon(x0), lat(y1 + 1), lon(x1 + 1), lat(y0)] };
 }

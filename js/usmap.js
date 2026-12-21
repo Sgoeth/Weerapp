@@ -1,7 +1,9 @@
-// Tornadokaart VS: NEXRAD-radar (IEM) met animatie, SPC-risico, NWS-waarschuwingen, meldingen (24 uur) en tornadosporen (schadeonderzoek).
+// Tornadokaart VS: vloeiend bewegende NEXRAD-radar (NOAA), SPC-risico, NWS-waarschuwingen, meldingen (24 uur) en tornadosporen (schadeonderzoek).
 import { createMap, restyle as restyleMap, firstLabel, weatherBefore, isDark } from './wmap.js';
 import { esc } from './nl.js';
 import { Scrub } from './scrub.js';
+import { Reel, RadarLayer } from './radar.js';
+import { usFrames, usReserve, areaFor, levRGBA, lev2z, dbzRGBA } from './nexrad.js';
 import { I } from './icons.js';
 import { hm } from './text.js';
 
@@ -10,17 +12,14 @@ const VIEWS = {
   us: ['Hele VS', [-96, 38.5], 3.1], alley: ['Tornado Alley', [-98, 37], 4.7], dixie: ['Dixie Alley', [-88.5, 33.4], 5],
   mid: ['Midwesten', [-89.5, 41.3], 4.8], gulf: ['Golfkust en Florida', [-86, 29.8], 4.9]
 };
-// IEM bewaart de NEXRAD-mozaïek per 5 minuten; we tonen de laatste 50 minuten in stappen van 10.
-const FRAMES = [50, 40, 30, 20, 10, 0];
-const tileUrl = m => 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913' + (m ? '-m' + String(m).padStart(2, '0') + 'm' : '') + '/{z}/{x}/{y}.png';
-// Standaard NWS-kleuren voor reflectiviteit (dBZ)
-const DBZ = [['#04e9e7', 5], ['#019ff4', 10], ['#0300f4', 15], ['#02fd02', 20], ['#01c501', 25], ['#008e00', 30], ['#fdf802', 35], ['#e5bc00', 40], ['#fd9500', 45], ['#fd0000', 50], ['#d40000', 55], ['#bc0000', 60], ['#f800fd', 65], ['#9854c6', 70]];
 const WARN = { 'Tornado Warning': '#e0162b', 'Severe Thunderstorm Warning': '#f39c12', 'Tornado Watch': '#f5d90a', 'Particularly Dangerous Situation': '#c026d3' };
 const LSR = [['TORNADO', 'Tornado', '#e0162b'], ['FUNNEL CLOUD', 'Trechterwolk', '#f39c12'], ['HAIL', 'Hagel', '#16a34a'], ['TSTM WND DMG', 'Windschade', '#2563eb']];
 const CAT = { TSTM: 'gewone onweersbuien', MRGL: 'marginaal (1 van 5)', SLGT: 'licht (2 van 5)', ENH: 'verhoogd (3 van 5)', MDT: 'matig (4 van 5)', HIGH: 'hoog (5 van 5)' };
 const EF = { 2: ['#f39c12', 2.5], 3: ['#e0162b', 3.5], 4: ['#9333ea', 4.5], 5: ['#111111', 5.5] };
 
-let bar = null, map = null, D = null, view = localStorage.getItem('weer:usview') || 'alley', frame = FRAMES.length - 1, timer = 0;
+let bar = null, map = null, D = null, view = localStorage.getItem('weer:usview') || 'alley', timer = null;
+let layer = null, radar = null, pos = 0, fade = 1, seq = 0, inView = false, autoDone = false, noaaDown = 0;
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const on = JSON.parse(localStorage.getItem('weer:usmapon') || '{"radar":true,"risk":"cat","warn":true,"lsr":true,"tracks":true}');
 const save = () => localStorage.setItem('weer:usmapon', JSON.stringify(on));
 
@@ -31,17 +30,18 @@ export async function init(data) {
   card.innerHTML = `
    <div class="maphead"><h2>Kaart</h2></div>
    <div class="row pad" id="uView" style="margin-top:8px"></div>
-   <div class="mapbox ovl"><div id="usmap" class="mapgl"></div><button class="fsbtn r" id="uFull" aria-label="Kaart op volledig scherm">${I('corners-out')}</button><div class="mbar" id="uScrub"></div></div>
+   <div class="mapbox ovl"><div id="usmap" class="mapgl"></div><button class="fsbtn r" id="uFull" aria-label="Kaart op volledig scherm">${I('corners-out')}</button><div class="mapmsg" id="uMsg" role="status" hidden></div>
+    <div class="rleg" id="uRleg" role="img" aria-label="Kleuren: blauw is lichte neerslag, geel stevig, rood zwaar, paars en wit kans op hagel" hidden><i></i><span>hagel</span><span>zwaar</span><span>licht</span></div>
+    <button class="nowbtn" id="uNow" hidden>${I('clock')} Nu</button><div class="mbar" id="uScrub"></div></div>
    <div class="pad">
     <div id="uLeg"></div>
     <div class="row" id="uRisk" style="margin-top:8px"></div>
     <div class="row" id="uTog" style="margin-top:8px"></div>
     <div id="uInfo"></div>
-    <p class="tag" style="margin-top:8px">Tik op de kaart voor wat daar geldt. Radar: NEXRAD-mozaïek via Iowa State (IEM). Risico: SPC. Waarschuwingen: NWS. Sporen: NWS-schadeonderzoek (DAT), dit jaar.</p>
+    <p class="tag" style="margin-top:8px">Tik op de kaart voor wat daar geldt. Radar: NEXRAD-mozaïek van NOAA/NWS (MRMS), elke 5 tot 10 minuten een echt beeld; daartussen schuift de app de buien vloeiend door. Risico: SPC. Waarschuwingen: NWS. Sporen: NWS-schadeonderzoek (DAT), dit jaar.</p>
    </div>`;
-  // Tijd als minuten ten opzichte van nu: het mozaïek van IEM kent alleen '10 minuten geleden', '20 minuten geleden'
-  bar = new Scrub($('uScrub'), 'u', { onSeek: t => { stop(); showFrame(FRAMES.reduce((m, v, k) => Math.abs(-v - t) < Math.abs(-FRAMES[m] - t) ? k : m, 0)); }, onPlay: () => timer ? stop() : play() });
-  bar.range({ t0: -FRAMES[0], t1: 0, step: 10, ticks: FRAMES.map(m => [-m, m ? '−' + m : 'nu', m ? '' : 'n']) }); bar.buffer(1);
+  bar = new Scrub($('uScrub'), 'u', { onSeek: ts => { autoDone = true; stop(); seek(ts); }, onPlay: () => { autoDone = true; timer ? stop() : play(); } });
+  $('uNow').onclick = () => { stop(); toNow(); };
   new ResizeObserver(() => card.querySelector('.mapbox').style.setProperty('--ovh', $('uScrub').offsetHeight + 16 + 'px')).observe($('uScrub'));
   chips();
   try { map = await createMap('usmap', { center: VIEWS[view][1], zoom: VIEWS[view][2], quiet: true }); }
@@ -49,7 +49,10 @@ export async function init(data) {
   addAll();
   map.on('click', e => info(e.lngLat, e.point));
   $('uFull').onclick = () => { card.classList.toggle('full'); document.body.classList.toggle('noscroll', card.classList.contains('full')); $('uFull').innerHTML = I(card.classList.contains('full') ? 'x' : 'corners-out'); setTimeout(() => map.resize(), 50); };
-  legend(); showFrame(frame);
+  map.on('moveend', () => { if (on.radar && radar && areaFor(bounds(), radar.box0) !== radar.box0) loadRadar(); });
+  new IntersectionObserver(es => { inView = es[0].isIntersecting; if (inView) { autoplay(); freshen(); } }, { threshold: .35 }).observe(card.querySelector('.mapbox'));
+  setInterval(freshen, 30e3); document.addEventListener('visibilitychange', () => { if (!document.hidden) freshen(); });
+  legend(); loadRadar();
 }
 
 export function update(data) { D = data; if (map?.isStyleLoaded()) data2map(); }
@@ -66,23 +69,20 @@ function chips() {
 // ---------- lagen ----------
 function addAll() {
   const before = weatherBefore(map), labels = firstLabel(map);
-  FRAMES.forEach((m, i) => {
-    map.addSource('nx' + i, { type: 'raster', tiles: [tileUrl(m)], tileSize: 256, maxzoom: 8, attribution: 'Radar: NWS NEXRAD via Iowa State (IEM)' });
-    map.addLayer({ id: 'nx' + i, type: 'raster', source: 'nx' + i, paint: { 'raster-opacity': 0, 'raster-opacity-transition': { duration: 250 }, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, before);
-  });
+  layer = new RadarLayer('usradar', levRGBA); map.addLayer(layer, before); if (radar) layer.set(radar);
   const empty = { type: 'FeatureCollection', features: [] };
   for (const s of ['cat', 'torn', 'sig', 'warn', 'lsr', 'tracks']) map.addSource(s, { type: 'geojson', data: empty });
   // Risico onder de radar, zodat buien zichtbaar blijven
-  map.addLayer({ id: 'cat', type: 'fill', source: 'cat', paint: { 'fill-color': ['get', 'fill'], 'fill-opacity': .38 } }, 'nx0');
-  map.addLayer({ id: 'catl', type: 'line', source: 'cat', paint: { 'line-color': ['get', 'stroke'], 'line-width': 1.2 } }, 'nx0');
-  map.addLayer({ id: 'torn', type: 'fill', source: 'torn', paint: { 'fill-color': ['get', 'fill'], 'fill-opacity': .42 } }, 'nx0');
-  map.addLayer({ id: 'tornl', type: 'line', source: 'torn', paint: { 'line-color': ['get', 'stroke'], 'line-width': 1.4 } }, 'nx0');
+  map.addLayer({ id: 'cat', type: 'fill', source: 'cat', paint: { 'fill-color': ['get', 'fill'], 'fill-opacity': .38 } }, 'usradar');
+  map.addLayer({ id: 'catl', type: 'line', source: 'cat', paint: { 'line-color': ['get', 'stroke'], 'line-width': 1.2 } }, 'usradar');
+  map.addLayer({ id: 'torn', type: 'fill', source: 'torn', paint: { 'fill-color': ['get', 'fill'], 'fill-opacity': .42 } }, 'usradar');
+  map.addLayer({ id: 'tornl', type: 'line', source: 'torn', paint: { 'line-color': ['get', 'stroke'], 'line-width': 1.4 } }, 'usradar');
   map.addLayer({ id: 'sig', type: 'line', source: 'sig', paint: { 'line-color': isDark() ? '#fff' : '#000', 'line-width': 2, 'line-dasharray': [2, 2] } }, labels);
   map.addLayer({ id: 'tracks', type: 'line', source: 'tracks', layout: { 'line-cap': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': ['get', 'w'] } }, labels);
   map.addLayer({ id: 'warnf', type: 'fill', source: 'warn', paint: { 'fill-color': ['get', 'c'], 'fill-opacity': ['case', ['get', 'emerg'], .45, .16] } }, labels);
   map.addLayer({ id: 'warn', type: 'line', source: 'warn', paint: { 'line-color': ['get', 'c'], 'line-width': ['case', ['get', 'emerg'], 4, 2.4] } }, labels);
   map.addLayer({ id: 'lsr', type: 'circle', source: 'lsr', paint: { 'circle-color': ['get', 'c'], 'circle-radius': ['case', ['==', ['get', 'k'], 'TORNADO'], 6, 4], 'circle-stroke-color': isDark() ? '#031a1a' : '#fff', 'circle-stroke-width': 1.5 } });
-  data2map(); vis(); showFrame(frame, true);
+  data2map(); vis();
 }
 
 function data2map() {
@@ -107,27 +107,82 @@ function vis() {
   const set = (ids, v) => ids.forEach(id => map.getLayer(id) && map.setLayoutProperty(id, 'visibility', v ? 'visible' : 'none'));
   set(['cat', 'catl'], on.risk === 'cat'); set(['torn', 'tornl', 'sig'], on.risk === 'torn');
   set(['warn', 'warnf'], on.warn); set(['lsr'], on.lsr); set(['tracks'], on.tracks);
-  showFrame(frame, true);
+  if (!on.radar) stop();
+  set(['usradar'], on.radar); $('uScrub').hidden = $('uRleg').hidden = !on.radar; if (!on.radar) { $('uNow').hidden = true; msg(''); }
+  if (on.radar && map.getLayer('usradar')) { if (radar) { seek(pos); freshen(); } else if (seq) loadRadar(); }
 }
 
-// ---------- radar-animatie ----------
-function showFrame(i, instant) {
-  frame = i;
-  const m = FRAMES[i], u = Date.now() - m * 6e4; bar?.at(-m, hm(Math.floor(u / 3e5) * 3e5), '<em class="ms">Gemeten</em>' + (m ? m + ' min geleden' : 'laatste beeld') + ' · onze tijd', m ? m + ' minuten geleden' : 'nu');
-  if (!map?.getLayer('nx0')) return;
-  FRAMES.forEach((_, k) => map.setPaintProperty('nx' + k, 'raster-opacity', on.radar && k === i ? .72 : 0));
+// ---------- radar ----------
+const bounds = () => map.getBounds().toArray().flat();
+const msg = t => { const e = $('uMsg'); e.textContent = t; e.hidden = !t; };
+async function loadRadar(quiet) {
+  const my = ++seq, old = radar, box = areaFor(bounds(), quiet ? old?.box0 : null), stale = () => my !== seq || !on.radar;
+  if (!quiet && !old) msg('Radarbeelden laden…');
+  let r = null;
+  if (Date.now() - noaaDown > 10 * 6e4) try { r = await usFrames(box); } catch { noaaDown = Date.now(); }
+  if (!r) try { r = await usReserve(); } catch (e) { if (!stale() && !old) msg('Radar niet bereikbaar.'); return; }
+  if (stale()) return;
+  if (quiet && old?.now === r.now && old.src === r.src) { old.at = Date.now(); return; } // nog geen nieuw beeld
+  const reel = new Reel(r.frames, r.bbox, r.now, null, { kmh: 220, fine: 450 }); reel.src = r.src; reel.box0 = box; reel.at = Date.now();
+  let shown = false;
+  // Eerste keer: tonen zodra het beeld van nu er is. Bij verversen of verschuiven: pas wisselen als de film weer speelbaar is.
+  reel.onLoad = () => {
+    if (stale()) { reel.dead = true; return; }
+    if (!shown && (!old || reel.ready)) { shown = true; if (old) old.dead = true; show(reel, !!old); }
+    if (shown) { bar.buffer(reel.done); autoplay(); }
+  };
+  reel.onVel = () => layer?.map?.triggerRepaint();
+  reel.load(4).catch(() => { if (reel.dead || stale()) return; if (reel.src === 'NOAA') { noaaDown = Date.now(); loadRadar(quiet); } else if (!old) msg('Radar niet bereikbaar.'); });
 }
-function play() { // loopt rond, met even rust op het laatste beeld
-  bar.playing(true); const run = timer = {}; let i = frame >= FRAMES.length - 1 ? 0 : frame;
-  const step = () => { if (timer !== run) return; showFrame(i); const last = i === FRAMES.length - 1; i = last ? 0 : i + 1; run.id = setTimeout(step, last ? 1500 : 480); };
-  step();
+function show(reel, keep) {
+  const atNow = !keep || nearNow(pos); radar = reel; layer?.set(reel);
+  msg(reel.src === 'NOAA' ? '' : 'NOAA-radar even niet bereikbaar, reserve: RainViewer.');
+  const ticks = [], span = reel.t1 - reel.t0;
+  for (let t = Math.ceil(reel.t0 / 18e5) * 18e5; t <= reel.t1; t += 18e5) if (reel.now - t > span * .11) ticks.push([t, hm(t)]);
+  bar.range({ t0: reel.t0, t1: reel.t1, now: null, ticks: [...ticks, [reel.now, 'nu', 'n']] }); bar.buffer(reel.done);
+  seek(atNow && !timer ? reel.now : Math.max(reel.t0, Math.min(reel.t1, pos)));
 }
-function stop() { if (!timer) return; clearTimeout(timer.id); timer = null; bar?.playing(false); }
+const nearNow = ts => radar && Math.abs(ts - radar.now) < 2.5 * 6e4;
+function seek(ts) {
+  if (!radar) return;
+  pos = ts; layer?.at(ts, fade);
+  const now = nearNow(ts), t = now ? radar.now : Math.round(ts / 3e5) * 3e5, m = Math.round((radar.now - t) / 3e5) * 5;
+  const ago = m < 60 ? m + ' min' : Math.floor(m / 60) + ' uur' + (m % 60 ? ' ' + m % 60 : '');
+  bar.at(ts, hm(t), '<em class="ms">Gemeten</em>' + (now ? 'laatste beeld' : ago + ' geleden') + ' · onze tijd', hm(t) + ' onze tijd, gemeten, ' + (now ? 'laatste beeld' : ago + ' geleden'));
+  $('uNow').hidden = !!timer || now;
+}
+const toNow = () => { if (radar) seek(radar.now); };
+function freshen() { if (map && inView && !document.hidden && on.radar && radar && Date.now() - radar.at > 5.2 * 6e4) { radar.at = Date.now(); loadRadar(true); } }
+function autoplay() { if (autoDone || timer || !inView || calm.matches || !on.radar || !radar?.ready || document.hidden) return; autoDone = true; play(2); }
+// Zelfde film als bij Nederland: 18 minuten per seconde, even stilstaan op het laatste beeld en zacht terug naar het begin
+const SPEED = 18 * 6e4 / 1000, HOLD = 1300, FADE = 260;
+function play(rounds = Infinity) {
+  if (!radar) return;
+  const run = timer = {}; bar.playing(true); $('uNow').hidden = true;
+  let p = pos >= radar.t1 - 6e4 || rounds < Infinity ? radar.t0 : pos, last = 0, hold = 0, waiting = false;
+  const tick = now => {
+    if (timer !== run) return; run.raf = requestAnimationFrame(tick);
+    if (!inView || document.hidden) { last = 0; return; }
+    const dt = last ? Math.min(80, now - last) : 0; last = now;
+    if (!radar.ready) { if (!waiting) { waiting = true; seek(pos); } return; } // nog aan het laden: de ring om de knop loopt vol
+    if (p >= radar.t1) {
+      hold += dt; fade = Math.max(0, Math.min(1, 1 - (hold - HOLD) / FADE)); layer.at(radar.t1, fade);
+      if (hold >= HOLD + FADE) { if (--rounds <= 0) { stop(); toNow(); return; } p = radar.t0; hold = 0; run.in = 0; }
+      return;
+    }
+    p = Math.max(radar.t0, Math.min(radar.t1, p + dt * SPEED));
+    if (run.in != null) { run.in += dt; fade = Math.min(1, run.in / FADE); if (fade === 1) run.in = null; }
+    seek(p);
+  };
+  run.raf = requestAnimationFrame(tick);
+}
+function stop() { if (!timer) return; cancelAnimationFrame(timer.raf); timer = null; fade = 1; bar?.playing(false); seek(pos); }
 
 // ---------- legenda ----------
 function legend() {
   let h = '';
-  if (on.radar) h += '<div class="lgu">Radar, neerslagintensiteit in dBZ</div><div class="lg">' + DBZ.map(([c]) => `<i style="background:${c}"></i>`).join('') + '</div><div class="ax abs"><span style="left:0">licht</span><span style="left:' + (6 / 14 * 100).toFixed(1) + '%">35</span><span style="left:' + (9 / 14 * 100).toFixed(1) + '%">50</span><span style="left:' + (12 / 14 * 100).toFixed(1) + '%">65 (hagel)</span></div>';
+  if (on.radar) { const at = z => ((z - 10) / 60 * 100).toFixed(1) + '%', g = []; for (let z = 10; z <= 70; z += 5) g.push('rgb(' + dbzRGBA(z).slice(0, 3).map(Math.round).join(',') + ') ' + at(z));
+    h += '<div class="lgu">Radar, sterkte van de echo in dBZ</div><div class="lg"><i style="background:linear-gradient(90deg,' + g.join(',') + ')"></i></div><div class="ax abs"><span style="left:0">licht</span>' + [[35, '35'], [50, '50'], [60, '60+ (hagel)']].map(([z, t]) => '<span style="left:' + at(z) + ';transform:translateX(-50%)">' + t + '</span>').join('') + '</div>'; }
   const grp = (t, items) => '<div class="keys"><b>' + t + '</b>' + items.map(([c, n]) => `<span><i style="background:${c}"></i>${n}</span>`).join('') + '</div>';
   if (on.warn) h += grp('Waarschuwing', [[WARN['Tornado Warning'], 'tornado'], [WARN['Severe Thunderstorm Warning'], 'zware bui'], [WARN['Tornado Watch'], 'watch'], [WARN['Particularly Dangerous Situation'], 'extra gevaarlijk']]);
   if (on.lsr) h += grp('Melding 24 uur', LSR.map(([, n, c]) => [c, n.toLowerCase()]));
@@ -139,12 +194,13 @@ function legend() {
 // ---------- tikken ----------
 function info(ll, pt) {
   const box = [[pt.x - 6, pt.y - 6], [pt.x + 6, pt.y + 6]];
-  const lines = [];
+  const lines = [], w = on.radar && radar?.around(pos), fr = w && (w.f < .5 ? w.a : w.b), l = fr ? radar.levAt(fr, ll.lng, ll.lat) : null;
+  if (l != null) { const z = lev2z(l); lines.push('Radar om ' + hm(fr.ts) + ': ' + (z < 12 ? 'geen neerslag' : '<b>' + Math.round(z) + ' dBZ</b>, ' + (z < 25 ? 'lichte neerslag' : z < 38 ? 'matige neerslag' : z < 50 ? 'zware neerslag' : z < 60 ? 'zeer zware bui, hagel mogelijk' : 'zeer zware bui, grote kans op hagel'))); }
   const at = id => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none' ? map.queryRenderedFeatures(id === 'lsr' || id === 'tracks' ? box : pt, { layers: [id] }) : [];
   for (const f of at('warnf')) { const p = f.properties; lines.push(`<b style="color:${p.c}">${esc({ 'Tornado Warning': 'Tornadowaarschuwing', 'Severe Thunderstorm Warning': 'Waarschuwing zware onweersbui', 'Tornado Watch': 'Tornado-watch' }[p.ev] || p.ev)}</b>${p.emerg === true || p.emerg === 'true' ? ' (noodsituatie)' : ''}${p.det ? ', ' + esc(p.det.toLowerCase() === 'observed' ? 'tornado waargenomen' : 'radar wijst op tornado') : ''}${p.exp ? ', tot ' + new Date(p.exp).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' }) + ' NL-tijd' : ''}`); }
   for (const f of at('cat')) lines.push('SPC-risico: ' + esc(CAT[f.properties.LABEL] || f.properties.LABEL));
   for (const f of at('torn')) lines.push('Tornadokans binnen 40 km: ' + Math.round(+f.properties.LABEL * 100 || 0) + '%');
   for (const f of at('lsr').slice(0, 3)) { const p = f.properties; lines.push(`<b>${esc(p.n)}</b> bij ${esc(p.city)}, ${esc(p.st)} (${new Date(p.valid).toLocaleString('nl-NL', { weekday: 'short', hour: '2-digit', minute: '2-digit' })} NL-tijd)${p.mag ? ', ' + esc(String(p.mag)) : ''}`); }
   for (const f of at('tracks').slice(0, 2)) { const p = f.properties; lines.push(`<b>${esc(p.ef)}</b> op ${new Date(+p.date).toLocaleDateString('nl-NL', { day: 'numeric', month: 'long' })}: ${Math.round(p.len * 1.609)} km lang, ${Math.round(p.wid * 0.914)} m breed${p.wind ? ', wind tot ' + Math.round(p.wind * 1.609) + ' km/u' : ''}`); }
-  $('uInfo').innerHTML = '<p style="margin:8px 0 0">' + (lines.length ? lines.join('<br>') : 'Hier geldt nu geen risico, waarschuwing of melding.') + '</p>';
+  $('uInfo').innerHTML = '<p style="margin:8px 0 0">' + lines.join('<br>') + (lines.length > (l != null) ? '' : (l != null ? '<br>' : '') + 'Hier geldt nu geen risico, waarschuwing of melding.') + '</p>';
 }

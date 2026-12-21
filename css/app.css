@@ -335,3 +335,5 @@ body.noscroll2{overflow:hidden}
 .wok.neu{background:var(--line)}.wok.neu .i{color:var(--mute)}
 #hours.dry .hb,#hours.dry .hmm{display:none}.hr .dn{font-weight:700;color:var(--btn)}.hr.mid{border-left:1px solid var(--line)}
 .trendpill[hidden]{display:none}
+#uRleg{top:12px}
+#uRleg i{background:linear-gradient(0deg,#78C4FF,#1C5CD6 26%,#148C96 35%,#96C846 42%,#FCD030 48%,#F6861C 58%,#DE2630 67%,#A01046 78%,#C43CDC 92%,#FFE1FF)}

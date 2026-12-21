@@ -16,9 +16,9 @@ function shrink(f, s) {
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let a = 0; for (let j = 0; j < s; j++) { let p = (y * s + j) * f.W + x * s; for (let i = 0; i < s; i++) a += f.L[p++]; } o[y * w + x] = a / (s * s); }
   return f.small = { o, w, h };
 }
-export function motion(A, B, minutes, vmax) {
-  const s = Math.max(2, Math.round(A.W / 300)), a = shrink(A, s), b = shrink(B, s), { w, h } = a;
-  const GY = Math.max(4, Math.round(GX * h / w)), R = Math.max(2, Math.ceil(vmax * minutes / s)), half = Math.round(w / GX * 1.1);
+export function motion(A, B, minutes, vmax, fine = 300) {
+  const s = Math.max(2, Math.round(A.W / fine)), a = shrink(A, s), b = shrink(B, s), { w, h } = a;
+  const GY = Math.max(4, Math.round(GX * h / w)), R = Math.max(2, Math.ceil(vmax * minutes / s) + (fine > 300 ? 1 : 0)), half = Math.round(w / GX * 1.1);
   const vx = new Float32Array(GX * GY), vy = new Float32Array(GX * GY), wt = new Float32Array(GX * GY);
   const n = 2 * R + 1, cost = new Float32Array(n * n);
   let sx = 0, sy = 0, sw = 0;
@@ -57,7 +57,9 @@ export function motion(A, B, minutes, vmax) {
 const merc = (lon, lat) => [(lon + 180) / 360, .5 - Math.log(Math.tan((90 + lat) * Math.PI / 360)) / (2 * Math.PI)];
 export class Reel {
   // frames: [{ts, kind, load()}], bbox [w, s, e, n], elk beeld in Mercator
-  constructor(frames, bbox, now, onLoad) {
+  // opt: kmh = snelste bui die we zoeken, fine = breedte van het beeld waarop we de verschuiving meten
+  constructor(frames, bbox, now, onLoad, { kmh = 160, fine = 300 } = {}) {
+    this.kmh = kmh; this.fine = fine;
     this.F = frames; this.now = now; this.onLoad = onLoad; this.dead = false; this.vel = new Map();
     const [x0, y1] = merc(bbox[0], bbox[1]), [x1, y0] = merc(bbox[2], bbox[3]); this.box = [x0, y0, x1, y1];
     this.t0 = frames[0].ts; this.t1 = frames[frames.length - 1].ts;
@@ -75,6 +77,7 @@ export class Reel {
     }
     return out;
   }
+  // parallel: false = alles tegelijk aanvragen (KNMI-wachtrij regelt het tempo), true = één voor één, getal = zoveel tegelijk
   async load(parallel = false) {
     const ord = this.order(), one = async i => {
       const f = this.F[i]; if (this.dead) return;
@@ -85,12 +88,12 @@ export class Reel {
     };
     await one(ord[0]);
     if (this.F[ord[0]].fail) throw new Error('beeld van nu niet geladen');
-    if (parallel) for (const i of ord.slice(1)) await one(i); else await Promise.all(ord.slice(1).map(one));
+    if (parallel) { const q = ord.slice(1); await Promise.all(Array.from({ length: +parallel }, async () => { while (q.length) await one(q.shift()); })); } else await Promise.all(ord.slice(1).map(one));
   }
   pair(k) { // verschuiving tussen beeld k-1 en k, in een rustig moment
     const a = this.F[k - 1], b = this.F[k]; if (!a?.L || !b?.L || this.vel.has(k)) return;
     this.vel.set(k, null);
-    const job = () => { if (this.dead) return; const px = this.kmW / a.W; this.vel.set(k, motion(a, b, (b.ts - a.ts) / 6e4, 160 / 60 / px)); this.onVel?.(); };
+    const job = () => { if (this.dead) return; const px = this.kmW / a.W; this.vel.set(k, motion(a, b, (b.ts - a.ts) / 6e4, this.kmh / 60 / px, this.fine)); this.onVel?.(); };
     (window.requestIdleCallback || (f => setTimeout(f, 30)))(job, { timeout: 1500 });
   }
   get done() { return this.F.filter(f => f.L || f.fail).length / this.F.length; }
@@ -118,12 +121,13 @@ export class Reel {
     const a = this.mmAt(w.a, lon, lat, -dx * w.f, -dy * w.f), b = this.mmAt(w.b, lon, lat, dx * (1 - w.f), dy * (1 - w.f));
     return a == null || b == null ? a ?? b : a + (b - a) * w.f;
   }
-  mmAt(f, lon, lat, dx = 0, dy = 0) {
+  mmAt(...a) { const l = this.levAt(...a); return l == null ? null : lev2mm(l); }
+  levAt(f, lon, lat, dx = 0, dy = 0) {
     if (!f?.L) return null;
     const [x, y] = merc(lon, lat), u = (x - this.box[0]) / (this.box[2] - this.box[0]) * f.W + dx, v = (y - this.box[1]) / (this.box[3] - this.box[1]) * f.H + dy;
     if (u < 1 || v < 1 || u > f.W - 2 || v > f.H - 2) return null;
     let s = 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) s += f.L[(Math.floor(v) + j) * f.W + Math.floor(u) + i];
-    return lev2mm(s / 9);
+    return s / 9;
   }
 }
 
@@ -140,7 +144,8 @@ void main(){vec2 v=(texture2D(V,uv).rg*255.-128.)/127.*vmax*mins/sz;
  vec4 c=texture2D(C,vec2(l*255./256.+.5/256.,.5));gl_FragColor=c*op*edge;}`;
 
 export class RadarLayer {
-  constructor(id = 'wxradar') { this.id = id; this.type = 'custom'; this.renderingMode = '2d'; this.ts = 0; this.op = 1; this.reel = null; }
+  // color(0-255) → [r, g, b, a]: eigen kleurschaal, anders de regenschaal
+  constructor(id = 'wxradar', color) { this.color = color; this.id = id; this.type = 'custom'; this.renderingMode = '2d'; this.ts = 0; this.op = 1; this.reel = null; }
   onAdd(map, gl) {
     this.map = map; this.gl = gl;
     const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error('radar: ' + gl.getShaderInfoLog(o)); return o; };
@@ -150,6 +155,7 @@ export class RadarLayer {
     this.tex = new Map(); this.vtex = new Map();
     const ramp = new Uint8Array(1024);
     for (let i = 0; i < 256; i++) { // kleurverloop, met een zachte rand waar de regen begint
+      if (this.color) { const c = this.color(i), al = c[3] / 255; ramp.set([c[0] * al, c[1] * al, c[2] * al, c[3]], i * 4); continue; }
       const c = rainRGBA(Math.max(.1, LO * Math.exp(i / 255 * SPAN))), x = Math.max(0, Math.min(1, (i - 10) / 26)), al = c[3] / 255 * x * x * (3 - 2 * x);
       ramp.set([c[0] * al, c[1] * al, c[2] * al, 255 * al], i * 4);
     }
