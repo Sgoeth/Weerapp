@@ -82,18 +82,19 @@ export function story(model, i0, H, label, nc) {
   const total = sum(win.slice(1), o => o.pr), snowSum = sum(win.slice(1), o => o.snow);
   const ice = max(win, o => o.ice), storm = max(win, o => o.storm), vmin = min(win, o => o.vis);
   const popMax = max(win, o => o.pop ?? -1);
-  const cloud = sum(win, o => o.cloud) / win.length;
+  const lit = win.filter(o => o.day), night = lit.length < 2, sky = night ? win : lit, cloud = sum(sky, o => o.cloud) / sky.length;
   const kind = precipKind(win.slice(1));
 
   // kop: het belangrijkste eerst
   let head;
+  const code = ice >= 2 ? (snowSum > 0.2 ? 73 : 'warning') : snowSum > 0.2 ? 73 : storm >= 2 ? 95 : gmax >= 60 ? 'wind' : vmin < 1000 ? 45 : win.slice(1).some(wet) ? 61 : cloud < 35 ? 1 : cloud > 75 ? 3 : 2;
   if (ice >= 2) head = snowSum > 0.2 ? 'Sneeuw en kans op gladheid' : 'Kans op gladheid, kijk uit op de fiets';
   else if (snowSum > 0.2) head = 'Er valt sneeuw';
   else if (storm >= 2) head = 'Kans op onweer';
   else if (gmax >= 75) head = 'Zware windstoten, pas op met fietsen';
   else if (gmax >= 60) head = 'Veel wind met harde stoten';
   else if (vmin < 1000) head = 'Kans op mist';
-  else if (!win.slice(1).some(wet)) head = tmin < 0 ? 'Droog, wel vorst' : cloud < 35 ? 'Droog en vaak zonnig' : cloud > 75 ? 'Droog maar grijs' : 'Droog weer';
+  else if (!win.slice(1).some(wet)) head = tmin < 0 ? 'Droog, wel vorst' : cloud < 35 ? (night ? 'Droog en helder' : 'Droog en vaak zonnig') : cloud > 75 ? (night ? 'Droog en bewolkt' : 'Droog maar grijs') : 'Droog weer';
   else head = total < 1 ? 'Af en toe een beetje ' + (kind === 'buien' ? 'regen' : kind) : (kind === 'buien' ? 'Buien' : kind[0].toUpperCase() + kind.slice(1)) + ', neem een regenjas mee';
 
   const s = [];
@@ -152,7 +153,7 @@ export function story(model, i0, H, label, nc) {
   if (storm === 1) s.push('Een enkele onweersbui is niet uitgesloten.');
   if (vmin < 1000 && head !== 'Kans op mist') s.push('Plaatselijk mist, zicht soms onder ' + (vmin < 200 ? '200 meter' : '1 kilometer') + '.');
   if (H >= 48) s.push(spreadNote(win));
-  return { head, text: s.filter(Boolean).join(' '), facts: F };
+  return { head, code, day: !night, text: s.filter(Boolean).join(' '), facts: F };
 }
 
 function spreadNote(win) {
@@ -190,7 +191,8 @@ function storyDays(model, i0, H, label) {
   if (frost.length) s.push(frost.length === 1 ? 'Eén nacht met lichte vorst.' : frost.length + ' nachten met vorst, de koudste tot ' + r0(Math.min(...frost.map(d => d.tmin))) + ' graden.');
   if (windy.length) s.push('Op ' + windy.length + (windy.length === 1 ? ' dag' : ' dagen') + ' stoten van 60 km/u of meer.');
   s.push(H > 168 ? 'Na een week is dit alleen een trend: de modellen lopen dan te ver uiteen voor details.' : 'Na een dag of vijf wordt de verwachting onzekerder.');
-  return { head, text: s.join(' '), facts: F };
+  const sunAvg = avg(ds.map(d => d.sun)), code = snowDays.length ? 73 : wetDays.length > ds.length * 0.3 ? 61 : sunAvg >= 60 ? 1 : sunAvg >= 30 ? 2 : 3;
+  return { head, code, day: true, text: s.join(' '), facts: F };
 }
 
 // ---------- per dag ----------

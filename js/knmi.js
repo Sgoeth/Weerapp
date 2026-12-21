@@ -1,10 +1,11 @@
-import { rainRGBA } from './wmap.js';
+import { mm2lev } from './radar.js';
 // KNMI-radar via de anonieme WMS: verleden (radar_reflectivity_composites) en verwachting 2 uur (radar_forecast).
 // Limiet: 1 aanvraag per seconde per IP. Alle aanvragen gaan daarom door één wachtrij.
 const BASE = 'https://anonymous.api.dataplatform.knmi.nl/wms/adaguc-server';
 let lastReq = 0, chain = Promise.resolve();
-export function throttled(fn) {
+export function throttled(fn, alive) {
   const run = chain.then(async () => {
+    if (alive && !alive()) throw new Error('niet meer nodig');
     const wait = lastReq + 1100 - Date.now();
     if (wait > 0) await new Promise(r => setTimeout(r, wait));
     lastReq = Date.now();
@@ -17,7 +18,9 @@ export function throttled(fn) {
 const iso = ts => new Date(ts).toISOString().replace('.000', '');
 const merc = (lon, lat) => [lon * 20037508.34 / 180, Math.log(Math.tan((90 + lat) * Math.PI / 360)) * 6378137];
 
-async function caps(ds) {
+const capMemo = {};
+const caps = ds => { const m = capMemo[ds]; if (m && Date.now() - m.at < 60e3) return m.p; const p = caps0(ds); capMemo[ds] = { p, at: Date.now() }; p.catch(() => delete capMemo[ds]); return p; };
+async function caps0(ds) {
   const t = await throttled(() => fetch(BASE + '?DATASET=' + ds + '&SERVICE=WMS&REQUEST=GetCapabilities').then(r => { if (!r.ok) throw new Error('KNMI ' + r.status); return r.text(); }));
   const dim = name => { const m = t.match(new RegExp('<Dimension name="' + name + '"[^>]*default="([^"]+)"')); return m ? Date.parse(m[1]) : null; };
   return { time: dim('time'), ref: dim('reference_time') };
@@ -59,10 +62,11 @@ export async function nowcast(lat, lon) {
 
 // ---------- radar opnieuw inkleuren ----------
 // KNMI levert een vloeiende schaal (wit → blauw → groen → geel → rood → paars). Wit is op de kaart slecht te zien.
-// We lezen de KNMI-legenda één keer uit (kleur → mm per uur) en kleuren elk beeld opnieuw met de eigen regenschaal.
+// We lezen de KNMI-legenda één keer uit (kleur → mm per uur); js/radar.js kleurt met de eigen regenschaal.
 const LEG_TICKS = [[360, 0.1], [323, 0.2], [270, 0.5], [231, 1], [191, 2], [139, 5], [99, 10], [59, 20], [22, 40]];
 let lutP = null;
 function lut() {
+  try { const c = JSON.parse(localStorage.getItem('weer:lut1')); if (c?.length > 300) return lutP ||= Promise.resolve(c); } catch { /* opnieuw ophalen */ }
   return lutP ||= throttled(() => new Promise((ok, no) => {
     const im = new Image(); im.crossOrigin = 'anonymous';
     im.onload = () => {
@@ -75,6 +79,7 @@ function lut() {
         const [y0, v0] = LEG_TICKS[k], [y1, v1] = LEG_TICKS[k + 1], f = (y0 - y) / (y0 - y1);
         samples.push([r, g, b, Math.exp(Math.log(v0) + f * (Math.log(v1) - Math.log(v0)))]);
       }
+      try { localStorage.setItem('weer:lut1', JSON.stringify(samples.map(x => [x[0], x[1], x[2], +x[3].toFixed(3)]))); } catch { /* vol: dan zonder */ }
       ok(samples);
     };
     im.onerror = () => no(new Error('legenda niet geladen'));
@@ -82,35 +87,53 @@ function lut() {
       LAYER: 'precipitation', STYLE: 'precip-smooth-white-to-purple/bilinear', FORMAT: 'image/png', WIDTH: 300, HEIGHT: 400 });
   }));
 }
-const recCache = new Map();
-export function recolor(url) {
-  if (recCache.has(url)) return recCache.get(url);
+const levCache = new Map();
+// Eén radarbeeld als veld met regensterkte. alive(): vraag vervalt als de kaart intussen iets anders toont.
+export function levels(url, alive) {
+  if (levCache.has(url)) return levCache.get(url);
   const p = (async () => {
     const samples = await lut();
-    const im = await throttled(() => new Promise((ok, no) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = () => no(new Error('radarbeeld niet geladen')); i.src = url; }));
+    const im = await throttled(() => new Promise((ok, no) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = () => no(new Error('radarbeeld niet geladen')); i.src = url; }), alive);
     const W = im.width, H = im.height, c = document.createElement('canvas'); c.width = W; c.height = H;
     const cx = c.getContext('2d', { willReadFrequently: true }); cx.drawImage(im, 0, 0);
-    const d = cx.getImageData(0, 0, W, H), px = d.data, memo = new Map();
-    for (let i = 0; i < px.length; i += 4) {
-      if (px[i + 3] < 4) { px[i + 3] = 0; continue; }
+    const px = cx.getImageData(0, 0, W, H).data, memo = new Map(), L = new Uint8Array(W * H);
+    for (let i = 0, k = 0; i < px.length; i += 4, k++) {
+      const a = px[i + 3]; if (a < 4) continue;
       const key = (px[i] >> 2) << 12 | (px[i + 1] >> 2) << 6 | px[i + 2] >> 2;
-      let out = memo.get(key);
-      if (!out) {
+      let v = memo.get(key);
+      if (v === undefined) {
         let best = 1e9, mm = 0;
-        for (const [r, g, b, v] of samples) { const e = (r - px[i]) ** 2 + (g - px[i + 1]) ** 2 + (b - px[i + 2]) ** 2; if (e < best) { best = e; mm = v; } }
-        out = rainRGBA(mm); memo.set(key, out);
+        for (const [r, g, b, x] of samples) { const e = (r - px[i]) ** 2 + (g - px[i + 1]) ** 2 + (b - px[i + 2]) ** 2; if (e < best) { best = e; mm = x; } }
+        memo.set(key, v = mm2lev(mm));
       }
-      // randen zacht laten uitlopen zoals in het KNMI-beeld
-      px[i + 3] = Math.round(out[3] * Math.min(1, px[i + 3] / 150)); px[i] = out[0]; px[i + 1] = out[1]; px[i + 2] = out[2];
+      L[k] = a < 150 ? v * a / 150 : v; // randen zacht laten uitlopen zoals in het KNMI-beeld
     }
-    cx.putImageData(d, 0, 0);
-    // Licht verzachten: geen blokjes, wel scherpe buien
-    const s = document.createElement('canvas'); s.width = W; s.height = H;
-    const sx = s.getContext('2d'); sx.filter = 'blur(0.9px)'; sx.drawImage(c, 0, 0);
-    return s.toDataURL();
+    return { L, W, H };
   })();
-  recCache.set(url, p);
-  if (recCache.size > 60) recCache.delete(recCache.keys().next().value);
-  p.catch(() => recCache.delete(url));
+  levCache.set(url, p);
+  if (levCache.size > 45) levCache.delete(levCache.keys().next().value);
+  p.catch(() => levCache.delete(url));
   return p;
+}
+
+// ---------- reserve en Europa: RainViewer ----------
+// Vaste kleurtabel 'Universal Blue' van RainViewer: 1 dBZ per kleur. Regensterkte volgens Marshall-Palmer, net als het KNMI.
+const UB = '88ddee 6cd1eb 51c5e8 36bae5 1baee2 00a3e0 009ad5 0091ca 0088bf 007fb4 0077aa 0070a3 00699c 006295 005b8e 005588 005180 004e78 004a70 004768 ffee00 ffe000 ffd200 ffc500 ffb700 ffaa00 ff9f00 ff9500 ff8b00 ff8100 ff4400 f23600 e62800 d91b00 cd0d00 c10000 a80000 8f0000 760000 5d0000 ffaaff ff9fff ff95ff ff8bff ff81ff ff77ff ff6cff ff62ff ff58ff ff4dff ffffff'.split(' ');
+const dbz2lev = z => mm2lev((10 ** (z / 10) / 200) ** (1 / 1.6));
+let ubMap = null;
+export async function rainviewerFrames(z, [x0, y0, x1, y1]) {
+  const j = await (await fetch('https://api.rainviewer.com/public/weather-maps.json')).json(), S = 512, W = (x1 - x0 + 1) * S, H = (y1 - y0 + 1) * S;
+  if (!ubMap) { ubMap = new Map(); UB.forEach((h, i) => ubMap.set(parseInt(h, 16), dbz2lev(15 + i))); }
+  const tile = u => new Promise((ok, no) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = () => no(new Error('radarbeeld niet geladen')); i.src = u; });
+  const n = 2 ** z, lon = x => x / n * 360 - 180, lat = y => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) * 180 / Math.PI;
+  const load = path => async () => {
+    if (levCache.has(path + z)) return levCache.get(path + z);
+    const c = document.createElement('canvas'); c.width = W; c.height = H; const cx = c.getContext('2d', { willReadFrequently: true }), jobs = [];
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) jobs.push(tile(j.host + path + '/512/' + z + '/' + x + '/' + y + '/2/0_0.png').then(i => cx.drawImage(i, (x - x0) * S, (y - y0) * S)));
+    await Promise.all(jobs);
+    const px = cx.getImageData(0, 0, W, H).data, L = new Uint8Array(W * H);
+    for (let i = 0, k = 0; i < px.length; i += 4, k++) { const a = px[i + 3]; if (a < 100) continue; L[k] = a === 255 ? ubMap.get(px[i] << 16 | px[i + 1] << 8 | px[i + 2]) || 0 : dbz2lev(5 + (a - 100) / 10); }
+    const r = { L, W, H }; levCache.set(path + z, r); return r;
+  };
+  return { frames: j.radar.past.map(p => ({ ts: p.time * 1000, kind: 'meting', load: load(p.path) })), bbox: [lon(x0), lat(y1 + 1), lon(x1 + 1), lat(y0)] };
 }

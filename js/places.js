@@ -3,9 +3,10 @@ import { esc } from './nl.js';
 
 const $ = id => document.getElementById(id);
 export const ALK = { key: 'alk', name: 'Alkmaar', lat: 52.632, lon: 4.748 };
-const saved = () => JSON.parse(localStorage.getItem('weer:places') || '[]');
+const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const saved = () => read('weer:places', []);
 const setSaved = l => localStorage.setItem('weer:places', JSON.stringify(l));
-let gps = JSON.parse(localStorage.getItem('weer:gps') || 'null');
+let gps = read('weer:gps', null);
 
 export function current() {
   const k = localStorage.getItem('weer:place') || 'alk';
@@ -51,7 +52,7 @@ async function search(onChange) {
       $('plRes').innerHTML = R.length ? R.map((r, i) => `<button data-i="${i}">${esc(r.name)}<span class="tag"> ${esc(r.admin1 || r.country || '')}</span></button>`).join('') : '<span class="tag">Niets gevonden.</span>';
       $('plRes').onclick = e => {
         const b = e.target.closest('button'); if (!b) return;
-        const r = R[+b.dataset.i], p = { key: 'p' + r.id, name: r.name, lat: r2(r.latitude), lon: r2(r.longitude) };
+        const r = R[+b.dataset.i], p = { key: 'p' + r.id, name: r.name, lat: r2(r.latitude), lon: r2(r.longitude), tz: r.timezone };
         setSaved([...saved().filter(x => x.key !== p.key), p]); localStorage.setItem('weer:place', p.key);
         $('plForm').remove(); $('plRes').remove(); renderPlaces(onChange); onChange();
       };

@@ -1,6 +1,9 @@
 // Tornadokaart VS: NEXRAD-radar (IEM) met animatie, SPC-risico, NWS-waarschuwingen, meldingen (24 uur) en tornadosporen (schadeonderzoek).
 import { createMap, restyle as restyleMap, firstLabel, weatherBefore, isDark } from './wmap.js';
 import { esc } from './nl.js';
+import { Scrub } from './scrub.js';
+import { I } from './icons.js';
+import { hm } from './text.js';
 
 const $ = id => document.getElementById(id);
 const VIEWS = {
@@ -17,7 +20,7 @@ const LSR = [['TORNADO', 'Tornado', '#e0162b'], ['FUNNEL CLOUD', 'Trechterwolk',
 const CAT = { TSTM: 'gewone onweersbuien', MRGL: 'marginaal (1 van 5)', SLGT: 'licht (2 van 5)', ENH: 'verhoogd (3 van 5)', MDT: 'matig (4 van 5)', HIGH: 'hoog (5 van 5)' };
 const EF = { 2: ['#f39c12', 2.5], 3: ['#e0162b', 3.5], 4: ['#9333ea', 4.5], 5: ['#111111', 5.5] };
 
-let map = null, D = null, view = localStorage.getItem('weer:usview') || 'alley', frame = FRAMES.length - 1, timer = 0;
+let bar = null, map = null, D = null, view = localStorage.getItem('weer:usview') || 'alley', frame = FRAMES.length - 1, timer = 0;
 const on = JSON.parse(localStorage.getItem('weer:usmapon') || '{"radar":true,"risk":"cat","warn":true,"lsr":true,"tracks":true}');
 const save = () => localStorage.setItem('weer:usmapon', JSON.stringify(on));
 
@@ -28,23 +31,24 @@ export async function init(data) {
   card.innerHTML = `
    <div class="maphead"><h2>Kaart</h2></div>
    <div class="row pad" id="uView" style="margin-top:8px"></div>
-   <div class="mapbox"><div id="usmap" class="mapgl"></div><button class="ghost fsbtn" id="uFull" aria-label="Kaart schermvullend">⤢</button></div>
+   <div class="mapbox ovl"><div id="usmap" class="mapgl"></div><button class="fsbtn r" id="uFull" aria-label="Kaart op volledig scherm">${I('corners-out')}</button><div class="mbar" id="uScrub"></div></div>
    <div class="pad">
     <div id="uLeg"></div>
-    <div class="time"><button class="ghost" id="uPlay">Afspelen</button><input type="range" id="uT" min="0" max="${FRAMES.length - 1}" value="${frame}" aria-label="Tijd radar"><span id="uTl"></span></div>
     <div class="row" id="uRisk" style="margin-top:8px"></div>
     <div class="row" id="uTog" style="margin-top:8px"></div>
     <div id="uInfo"></div>
     <p class="tag" style="margin-top:8px">Tik op de kaart voor wat daar geldt. Radar: NEXRAD-mozaïek via Iowa State (IEM). Risico: SPC. Waarschuwingen: NWS. Sporen: NWS-schadeonderzoek (DAT), dit jaar.</p>
    </div>`;
+  // Tijd als minuten ten opzichte van nu: het mozaïek van IEM kent alleen '10 minuten geleden', '20 minuten geleden'
+  bar = new Scrub($('uScrub'), 'u', { onSeek: t => { stop(); showFrame(FRAMES.reduce((m, v, k) => Math.abs(-v - t) < Math.abs(-FRAMES[m] - t) ? k : m, 0)); }, onPlay: () => timer ? stop() : play() });
+  bar.range({ t0: -FRAMES[0], t1: 0, step: 10, ticks: FRAMES.map(m => [-m, m ? '−' + m : 'nu', m ? '' : 'n']) }); bar.buffer(1);
+  new ResizeObserver(() => card.querySelector('.mapbox').style.setProperty('--ovh', $('uScrub').offsetHeight + 16 + 'px')).observe($('uScrub'));
   chips();
-  try { map = await createMap('usmap', { center: VIEWS[view][1], zoom: VIEWS[view][2] }); }
+  try { map = await createMap('usmap', { center: VIEWS[view][1], zoom: VIEWS[view][2], quiet: true }); }
   catch (e) { $('usmap').innerHTML = '<p class="status bad" style="padding:16px">De kaart kon niet laden: ' + esc(e.message) + '</p>'; return; }
   addAll();
   map.on('click', e => info(e.lngLat, e.point));
-  $('uT').oninput = e => { stop(); showFrame(+e.target.value); };
-  $('uPlay').onclick = () => timer ? stop() : play();
-  $('uFull').onclick = () => { card.classList.toggle('full'); document.body.classList.toggle('noscroll', card.classList.contains('full')); setTimeout(() => map.resize(), 50); };
+  $('uFull').onclick = () => { card.classList.toggle('full'); document.body.classList.toggle('noscroll', card.classList.contains('full')); $('uFull').innerHTML = I(card.classList.contains('full') ? 'x' : 'corners-out'); setTimeout(() => map.resize(), 50); };
   legend(); showFrame(frame);
 }
 
@@ -108,13 +112,17 @@ function vis() {
 
 // ---------- radar-animatie ----------
 function showFrame(i, instant) {
-  frame = i; if ($('uT')) $('uT').value = i;
-  const m = FRAMES[i]; $('uTl') && ($('uTl').textContent = m ? m + ' min geleden' : 'Nu');
+  frame = i;
+  const m = FRAMES[i], u = Date.now() - m * 6e4; bar?.at(-m, hm(Math.floor(u / 3e5) * 3e5), '<em class="ms">Gemeten</em>' + (m ? m + ' min geleden' : 'laatste beeld') + ' · onze tijd', m ? m + ' minuten geleden' : 'nu');
   if (!map?.getLayer('nx0')) return;
   FRAMES.forEach((_, k) => map.setPaintProperty('nx' + k, 'raster-opacity', on.radar && k === i ? .72 : 0));
 }
-function play() { $('uPlay').textContent = 'Stop'; let i = 0; showFrame(0); timer = setInterval(() => { i = (i + 1) % (FRAMES.length + 2); showFrame(Math.min(i, FRAMES.length - 1)); }, 700); }
-function stop() { clearInterval(timer); timer = 0; $('uPlay') && ($('uPlay').textContent = 'Afspelen'); }
+function play() { // loopt rond, met even rust op het laatste beeld
+  bar.playing(true); const run = timer = {}; let i = frame >= FRAMES.length - 1 ? 0 : frame;
+  const step = () => { if (timer !== run) return; showFrame(i); const last = i === FRAMES.length - 1; i = last ? 0 : i + 1; run.id = setTimeout(step, last ? 1500 : 480); };
+  step();
+}
+function stop() { if (!timer) return; clearTimeout(timer.id); timer = null; bar?.playing(false); }
 
 // ---------- legenda ----------
 function legend() {

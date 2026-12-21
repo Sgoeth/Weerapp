@@ -1,7 +1,7 @@
 // Lucht (Open-Meteo Air Quality, CAMS) en zee bij Egmond (Open-Meteo Marine) met getijden IJmuiden (Rijkswaterstaat, via de hulpstap).
 import { cached } from './net.js';
-import { esc } from './nl.js';
-import { hm, nl1, r0, DIR, dirI } from './text.js';
+import { esc, kmTo } from './nl.js';
+import { dayLabel, weekday, hm, nl1, r0, DIR, dirI } from './text.js';
 import { I, trend } from './icons.js';
 
 const $ = id => document.getElementById(id);
@@ -25,16 +25,17 @@ export async function loadAirSea(force, loc = { key: 'alk', lat: 52.632, lon: 4.
 
 const aqWord = v => v <= 40 ? ['goed', 'goed'] : v <= 60 ? ['matig', 'redelijk'] : ['slecht', 'slecht'];
 
-export function renderAirSea({ aq, sea }, tide) {
+export function renderAirSea({ aq, sea }, tide, loc) {
+  const coast = kmTo(loc, 52.62, 4.58) <= 60; // de zee bij Egmond zegt niets over een plek ver weg
   const el = $('airsea'); if (!el) return;
   const A = aq?.data, S = sea?.data;
-  if (!A && !S && !tide?.data) { el.hidden = true; return; }
+  if (!A && (!coast || !S && !tide?.data)) { el.hidden = true; return; }
   el.hidden = false;
   const now = Date.now() / 1000;
   let h = '<div class="seg2">';
   // ---- lucht: woord, meter en trend; de stoffen zelf onder "Details" ----
   h += '<div>';
-  if (A?.current) {
+  if (A?.current?.european_aqi != null) {
     const c = A.current, [w, cls] = aqWord(c.european_aqi);
     const H = A.hourly, next = H.time.map((t, i) => [t, H.european_aqi[i]]).filter(([t, v]) => t > now && t < now + 86400 && v != null);
     const worst = next.reduce((m, x) => x[1] > m[1] ? x : m, [0, -1]);
@@ -48,9 +49,10 @@ export function renderAirSea({ aq, sea }, tide) {
       + `<div class="aqbar" role="img" aria-label="Europese luchtindex ${r0(c.european_aqi)}: ${w}"><i style="left:${Math.min(98, Math.max(0, c.european_aqi)).toFixed(0)}%"></i></div><div class="aqax"><span>goed</span><span>slecht</span></div>`
       + '<div class="asline">' + (worst[1] > 40 ? `<span>${I('arrow-up-right', '', 'tr')}rond ${hm(worst[0] * 1000)} ${aqWord(worst[1])[0]}</span>` : `<span>${I('arrow-right', '', 'tr')}blijft ${Math.max(...next.map(x => x[1])) <= 40 ? 'goed' : w}</span>`)
       + `<span class="mute">${I('plant')}${!inSeason.length ? 'geen pollen' : pol.map(([n, v]) => n.toLowerCase() + ' ' + v).join(', ')}</span></div>`
-      + `<details class="asdet"><summary>Details</summary><div class="pairs"><span>Luchtindex</span><b>${r0(c.european_aqi)}</b><span>Fijnstof PM2,5</span><b>${nl1(c.pm2_5)} µg/m³</b><span>Stikstofdioxide</span><b>${r0(c.nitrogen_dioxide)} µg/m³</b><span>Ozon</span><b>${r0(c.ozone)} µg/m³</b></div></details>`;
+      + `<details class="asdet"><summary>Details</summary><div class="pairs"><span>Luchtindex</span><b>${r0(c.european_aqi)}</b><span>Fijnstof PM2,5</span><b>${c.pm2_5 == null ? '–' : nl1(c.pm2_5) + ' µg/m³'}</b><span>Stikstofdioxide</span><b>${c.nitrogen_dioxide == null ? '–' : r0(c.nitrogen_dioxide) + ' µg/m³'}</b><span>Ozon</span><b>${c.ozone == null ? '–' : r0(c.ozone) + ' µg/m³'}</b></div></details>`;
   } else h += `<h2>Lucht</h2><p class="tag">Niet beschikbaar${aq?.error ? ': ' + esc(aq.error) : ''}.</p>`;
   h += '</div>';
+  if (!coast) { el.innerHTML = h + '</div>'; return; }
   // ---- zee: drie tegels en de getijdenlijn ----
   h += `<div><div class="ashead"><h2>${I('waves', 'duotone', 'hi')}Zee bij Egmond</h2></div>`;
   if (S?.current) {
@@ -82,4 +84,4 @@ function tideCurve(T) {
   const aria = T.filter(x => x.ts > Date.now()).slice(0, 2).map(x => (x.hw ? 'hoogwater ' : 'laagwater ') + dayTime(x.ts) + ' ' + (x.cm > 0 ? '+' : '') + x.cm + ' cm').join(', ');
   return `<svg class="tide" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Getij: ${esc(aria)}">${o}</svg>`;
 }
-const dayTime = ts => { const d = new Date(ts), t = new Date(); return (d.toDateString() === t.toDateString() ? '' : d.toLocaleDateString('nl-NL', { weekday: 'short' }) + ' ') + hm(ts); };
+const dayTime = ts => (dayLabel(ts) === 'vandaag' ? '' : weekday(ts, 'short') + ' ') + hm(ts);

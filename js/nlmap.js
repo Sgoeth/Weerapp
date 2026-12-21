@@ -1,7 +1,10 @@
 // Kaart in de Alkmaar-tab.
-import { createMap, restyle, firstLabel, weatherBefore, SCALES, classColor, css2rgba, legendHtml, isDark, rainRGBA } from './wmap.js';
+import { createMap, restyle, firstLabel, weatherBefore, SCALES, classColor, css2rgba, legendHtml, isDark, rainRGBA, rainWord } from './wmap.js';
 import { grid, sample, sampleS, nearestT, isobars, centres } from './grid.js';
-import { radarTimes, frameUrl, recolor } from './knmi.js';
+import { radarTimes, frameUrl, levels, rainviewerFrames } from './knmi.js';
+import { Reel, RadarLayer } from './radar.js';
+import { Scrub } from './scrub.js';
+import { I } from './icons.js';
 import { bft, DIR, dirI, r0, nl1, hm, when } from './text.js';
 import { esc } from './nl.js';
 
@@ -12,7 +15,7 @@ const FIELDS = {
   cloud: ['Wolken', 'cloud'], thunder: ['Onweer', 'thunder'], vis: ['Zicht en mist', 'vis'], sat: ['Satelliet', null], light: ['Bliksem', null]
 };
 const EXPL = {
-  radar: 'Gemeten neerslag van de KNMI-radar (laatste uur) en de radarverwachting voor 2 uur. Blauw is licht, geel en rood zijn zware buien.',
+  radar: 'Gemeten neerslag van de KNMI-radar (laatste uur) en de radarverwachting voor 2 uur. Blauw is licht, geel en rood zijn zware buien. Er is elke 5 tot 10 minuten een echt beeld; daartussen schuift de app de buien vloeiend door.',
   rain: 'Berekende neerslag per uur. Roze en paars is sneeuw.',
   wind: 'Gemiddelde wind. De kleurgrenzen zijn de Beaufort-klassen. De bewegende lijntjes tonen de richting.',
   gust: 'Windstoten: korte uithalen. Vanaf 75 km/u (rood) geeft het KNMI meestal code geel.',
@@ -31,8 +34,13 @@ const EUM = 'https://view.eumetsat.int/geoserver/wms?service=WMS&version=1.3.0&r
 const DWD_FRONTS = 'https://opendata.dwd.de/weather/charts/analysis/Z__C_EDZW_LATEST_tka01,ana_bwkman_dwdna_O_000000_000000_LATEST_WV12.png';
 
 let map = null, view = localStorage.getItem('weer:view') || 'nl', field = localStorage.getItem('weer:field') || 'radar';
-const on = JSON.parse(localStorage.getItem('weer:toggles') || '{"iso":1,"flow":1,"vals":1,"fronts":0}');
+// Extra's apart onthouden voor de radar: daar staan standaard alleen de windstromen aan, zodat de buien de aandacht krijgen.
+const onModel = JSON.parse(localStorage.getItem('weer:toggles') || '{"iso":1,"flow":1,"vals":1,"fronts":0}');
+const onRadar = JSON.parse(localStorage.getItem('weer:toggles-radar') || '{"iso":0,"flow":1,"vals":0,"fronts":0}');
+let on = field === 'radar' ? onRadar : onModel;
 let G = null, region = null, times = [], ti = 0, timer = null, radar = null, pick = null, flow = null;
+let place = { name: 'Alkmaar', lon: 4.748, lat: 52.632 }, bar = null, inView = false, autoDone = false;
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 export async function init() {
   const card = $('nlmapCard'); card.hidden = false; card.classList.add('mapcard'); card.classList.remove('maplazy');
@@ -40,9 +48,10 @@ export async function init() {
    <div class="maphead"><h2>Kaart</h2><div class="row" id="mView"></div></div>
    <div class="mapbox ovl"><div id="nlmap" class="mapgl" role="application" aria-label="Weerkaart, sleep en knijp om te bewegen"></div><canvas id="flowc" aria-hidden="true"></canvas>
     <button class="laybtn" id="mLay" aria-haspopup="dialog" aria-label="Kaartlaag kiezen"></button>
-    <button class="fsbtn r" id="mFull" aria-label="Kaart op volledig scherm">⤢</button><div class="mapmsg" id="mMsg" hidden></div>
-    <div class="mbar" id="mBar"><div id="mLegend"></div>
-     <div class="time"><button id="mPlay" class="play" aria-label="Afspelen">▶</button><input id="mT" type="range" min="0" step="1" aria-label="Tijdstip op de kaart"><span id="mTl"></span></div></div></div>
+    <div class="rleg" id="mRleg" role="img" aria-label="Kleuren: lichtblauw is lichte regen, donkerblauw matig, geel en rood zwaar" hidden><i></i><span>zwaar</span><span>matig</span><span>licht</span></div>
+    <button class="fsbtn r" id="mFull" aria-label="Kaart op volledig scherm">${I('corners-out')}</button><div class="mapmsg" id="mMsg" role="status" hidden></div>
+    <button class="nowbtn" id="mNow" hidden>${I('clock')} Nu</button>
+    <div class="mbar" id="mBar"><div id="mLegend"></div><div id="mScrub"></div></div></div>
    <div class="pad">
     <p class="tag" id="mNone" hidden></p>
     <div id="mRainG"></div>
@@ -61,17 +70,19 @@ export async function init() {
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !sh.hidden) close(); });
   $('mLay').onclick = () => { sh.hidden = false; document.body.classList.add('noscroll2'); sheet(); $('mClose').focus(); };
   // Paginatijdbalk weg zolang de kaart in beeld is: anders twee tijdbalken door elkaar
-  new IntersectionObserver(es => document.body.classList.toggle('mapview', es[0].isIntersecting), { threshold: 0.35 }).observe(card.querySelector('.mapbox'));
+  new IntersectionObserver(es => { inView = es[0].isIntersecting; document.body.classList.toggle('mapview', inView); if (inView) { autoplay(); freshen(); } }, { threshold: 0.35 }).observe(card.querySelector('.mapbox'));
   new ResizeObserver(() => card.querySelector('.mapbox').style.setProperty('--ovh', $('mBar').offsetHeight + 16 + 'px')).observe($('mBar'));
+  bar = new Scrub($('mScrub'), 'm', { onSeek: t => { stop(); autoDone = true; seek(t); }, onPlay: () => { autoDone = true; timer ? stop() : play(); } });
   try {
-    map = await createMap('nlmap', { center: VIEWS[view][1], zoom: VIEWS[view][2] });
+    map = await createMap('nlmap', { center: VIEWS[view][1], zoom: VIEWS[view][2], quiet: true });
   } catch (e) { $('nlmap').innerHTML = '<p class="status bad" style="padding:16px">De kaart kon niet laden: ' + esc(e.message) + '</p>'; return; }
   flow = new Flow(map, $('flowc'));
+  home();
   map.on('click', e => { pick = [e.lngLat.lng, e.lngLat.lat]; info(); marker(); });
-  map.on('moveend', () => { const r = wantRegion(); if (FIELDS[field][1] && field !== 'radar' && r === region && G) frame(); if (r !== region && FIELDS[field][1] && field !== 'radar') loadGrid(); else if (field === 'radar' && regionOf() !== radar?.where) loadRadar(); });
-  $('mFull').onclick = () => { card.classList.toggle('full'); document.body.classList.toggle('noscroll', card.classList.contains('full')); setTimeout(() => map.resize(), 60); };
-  $('mPlay').onclick = () => timer ? stop() : play();
-  $('mT').oninput = e => { stop(); ti = +e.target.value; frame(); };
+  map.on('moveend', () => { const r = wantRegion(); if (FIELDS[field][1] && field !== 'radar' && r === region && G) frame(); if (r !== region && FIELDS[field][1] && field !== 'radar') loadGrid(); else if (field === 'radar' && radar && wantSrc() !== radar.want) loadRadar(); });
+  $('mFull').onclick = () => { card.classList.toggle('full'); document.body.classList.toggle('noscroll', card.classList.contains('full')); const f = card.classList.contains('full'); $('mFull').innerHTML = I(f ? 'x' : 'corners-out'); $('mFull').setAttribute('aria-label', f ? 'Volledig scherm sluiten' : 'Kaart op volledig scherm'); setTimeout(() => map.resize(), 60); };
+  $('mNow').onclick = () => { stop(); autoDone = true; toNow(); };
+  setInterval(freshen, 60e3); document.addEventListener('visibilitychange', freshen);
   controls();
   await setField(field);
 }
@@ -86,29 +97,45 @@ function chips(el, items, isOn, click) {
 function controls() {
   $('mNone').hidden = true;
   chips('mView', Object.entries(VIEWS).map(([k, v]) => [v[0], k]), v => v === view, v => { view = v; localStorage.setItem('weer:view', v); map.flyTo({ center: VIEWS[v][1], zoom: VIEWS[v][2], duration: 900 }); controls(); });
-  $('mLay').innerHTML = '<span aria-hidden="true">' + ICON[field] + '</span> ' + FIELDS[field][0] + ' <span aria-hidden="true">▾</span>';
+  $('mLay').innerHTML = I(ICON[field]) + FIELDS[field][0] + I('caret-down');
   if (!$('mSheet').hidden) sheet();
-  $('mLegend').innerHTML = legendHtml(FIELDS[field][1]) + (field === 'rain' ? '<div class="lg sn">' + SCALES.snow.stops.map(([, c]) => '<i style="background:' + c + '"></i>').join('') + '</div><div class="ax"><span>sneeuw: licht</span><span>zwaar</span></div>' : '');
+  $('mRleg').hidden = field !== 'radar'; $('flowc').classList.toggle('soft', field === 'radar');
+  $('mLegend').innerHTML = field === 'radar' ? '' : legendHtml(FIELDS[field][1]) + (field === 'rain' ? '<div class="lg sn">' + SCALES.snow.stops.map(([, c]) => '<i style="background:' + c + '"></i>').join('') + '</div><div class="ax"><span>sneeuw: licht</span><span>zwaar</span></div>' : '');
   rainGraph();
   $('mExpl').innerHTML = '<b>' + FIELDS[field][0] + '</b>. ' + EXPL[field] + (on.iso ? ' <b>H</b> is hogedruk (rustig), <b>L</b> lagedruk (wind en regen); lijnen dicht op elkaar betekent veel wind.' : '');
 }
 
 // ---------- lagenpaneel ----------
-const ICON = { radar: '☂︎', sat: '🛰️', light: 'ϟ', rain: '💧', temp: '🌡️', wind: '➶', gust: '💨', cloud: '☁︎', thunder: '⛈️', vis: '🌫️' };
+const ICON = { radar: 'broadcast', sat: 'planet', light: 'lightning', rain: 'cloud-rain', temp: 'thermometer', wind: 'navigation-arrow', gust: 'wind', cloud: 'cloud', thunder: 'cloud-lightning', vis: 'cloud-fog' };
 const GROUPS = [['Nu gemeten', ['radar', 'sat', 'light']], ['Verwachting', ['rain', 'temp', 'wind', 'gust', 'cloud', 'thunder', 'vis']]];
 const EXTRAS = [['iso', 'Luchtdruk (isobaren)'], ['flow', 'Windstromen'], ['vals', 'Waarden bij plaatsen'], ['fronts', 'Fronten (DWD, onder de kaart)']];
 function sheet() {
   const b = $('mSheetBody');
-  b.innerHTML = GROUPS.map(([h, ks]) => '<h4>' + h + '</h4><div class="laygrid">' + ks.map(k => '<button data-f="' + k + '" aria-pressed="' + (k === field) + '"><span aria-hidden="true">' + ICON[k] + '</span>' + FIELDS[k][0] + '</button>').join('') + '</div>').join('')
+  b.innerHTML = GROUPS.map(([h, ks]) => '<h4>' + h + '</h4><div class="laygrid">' + ks.map(k => '<button data-f="' + k + '" aria-pressed="' + (k === field) + '">' + I(ICON[k]) + FIELDS[k][0] + '</button>').join('') + '</div>').join('')
     + '<h4>Extra op de kaart</h4>' + EXTRAS.map(([k, t]) => '<label class="sw"><span>' + t + '</span><input type="checkbox" role="switch" data-x="' + k + '"' + (on[k] ? ' checked' : '') + '></label>').join('');
   b.querySelectorAll('[data-f]').forEach(x => x.onclick = () => { setField(x.dataset.f); $('mSheet').hidden = true; document.body.classList.remove('noscroll2'); });
-  b.querySelectorAll('[data-x]').forEach(x => x.onchange = () => { const v = x.dataset.x; on[v] = x.checked ? 1 : 0; localStorage.setItem('weer:toggles', JSON.stringify(on)); controls(); if (v === 'fronts') fronts(); else frame(); });
+  b.querySelectorAll('[data-x]').forEach(x => x.onchange = () => { const v = x.dataset.x; on[v] = x.checked ? 1 : 0; localStorage.setItem(on === onRadar ? 'weer:toggles-radar' : 'weer:toggles', JSON.stringify(on)); controls(); if (v === 'fronts') fronts(); else frame(); });
 }
 
 // ---------- regengrafiek komende 2 uur (KNMI-radarverwachting voor de gekozen plek) ----------
-let NC = null;
-export function setNowcast(data, name) { NC = data?.length ? { data, name } : null; rainGraph(); }
-const word = v => v < 0.1 ? 'droog' : v < 1 ? 'lichte regen' : v < 4 ? 'matige regen' : v < 16 ? 'zware regen' : 'zeer zware regen';
+let NC = null, graphX = null;
+function graphCursor(ts) { // alleen het streepje verplaatsen, niet de hele grafiek opnieuw
+  const c = $('mRainG')?.querySelector('.cur'); if (!c || !graphX) return;
+  const ok = ts >= graphX.t0 && ts <= graphX.t1; c.setAttribute('visibility', ok ? 'visible' : 'hidden'); if (ok) { const x = graphX.X(ts); c.setAttribute('x1', x); c.setAttribute('x2', x); }
+}
+export function setNowcast(data, loc) {
+  NC = data?.length ? { data, name: loc.name } : null;
+  if (loc.lat !== place.lat || loc.lon !== place.lon) { place = { name: loc.name, lat: loc.lat, lon: loc.lon }; if (map) { home(); if (view === 'alk') map.jumpTo({ center: [place.lon, place.lat], zoom: VIEWS.alk[2] }); controls(); if (radar) radarBars(); } }
+  rainGraph();
+}
+// Stip op de gekozen plek
+let hm0 = null;
+function home() {
+  VIEWS.alk = [place.name, [place.lon, place.lat], VIEWS.alk[2]];
+  if (!hm0) { const el = document.createElement('div'); el.className = 'homedot'; hm0 = new window.maplibregl.Marker({ element: el }); }
+  hm0.setLngLat([place.lon, place.lat]).addTo(map); hm0.getElement().setAttribute('aria-label', place.name);
+}
+const word = rainWord;
 const mm1 = v => v < 0.05 ? '0' : v.toFixed(1).replace('.', ',');
 function rainGraph() {
   const el = $('mRainG'); if (!el) return;
@@ -129,7 +156,8 @@ function rainGraph() {
   const pts = D.map(d => X(d.ts).toFixed(1) + ',' + Y(d.mm).toFixed(1));
   const ticks = []; for (let t = Math.ceil(t0 / 18e5) * 18e5; t <= t1; t += 18e5) ticks.push(t);
   const grid = [0, ymax / 2, ymax].map(v => `<line x1="${L0}" x2="${W - R0}" y1="${Y(v)}" y2="${Y(v)}" class="gl"/><text x="${L0 - 5}" y="${Y(v) + 4}" text-anchor="end">${mm1(v)}</text>`).join('');
-  const cur = radar?.frames?.[ti]?.ts, mark = cur >= t0 && cur <= t1 ? `<line x1="${X(cur)}" x2="${X(cur)}" y1="${T - 4}" y2="${B}" class="cur"/>` : '';
+  const mark = `<line y1="${T - 4}" y2="${B}" class="cur" visibility="hidden"/>`;
+  graphX = { X, t0, t1 };
   el.innerHTML = `<h3 class="rgh">Regen in ${esc(NC.name)}, komende 2 uur</h3><p class="tag" style="margin:2px 0 4px">${sum}</p>
    <div class="rgw"><svg viewBox="0 0 ${W} ${H}" class="rg" role="img" aria-label="Verwachte regen in mm per uur, komende 2 uur. ${esc(sum)}">
     <defs><linearGradient id="rgf" x1="0" y1="${T}" x2="0" y2="${B}" gradientUnits="userSpaceOnUse">${stops}</linearGradient></defs>
@@ -155,7 +183,7 @@ function rainGraph() {
 function msg(t) { $('mMsg').hidden = !t; $('mMsg').textContent = t || ''; }
 
 async function setField(f) {
-  stop(); field = f; localStorage.setItem('weer:field', f); controls();
+  stop(); field = f; on = f === 'radar' ? onRadar : onModel; localStorage.setItem('weer:field', f); controls(); fronts();
   if (!map) return; // kaart laadt nog: init zet daarna zelf de gekozen laag
   pick && info();
   clearLayers();
@@ -167,7 +195,7 @@ async function setField(f) {
     if (!G) loadGrid(true); // isobaren en windstromen blijven beschikbaar
     return;
   }
-  if (f === 'radar') return loadRadar();
+  if (f === 'radar') { if (radar) show(radar); return loadRadar(); }
   return loadGrid();
 }
 
@@ -178,68 +206,143 @@ async function loadGrid(quiet) {
   if (!quiet && needs()) msg('Modelgegevens laden…');
   try { G = await grid(region); if (needs()) msg(G.error ? 'Geen nieuwe modelgegevens (' + G.error + '), je ziet die van ' + hm(G.at) + '.' : ''); }
   catch (e) { if (needs()) msg('Modelgegevens niet beschikbaar: ' + e.message); G = null; return; }
-  if (FIELDS[field][1] && field !== 'radar') { times = G.time.filter(t => t >= Date.now() - 36e5); const k = nearestT(G, Date.now()); ti = Math.max(0, times.indexOf(G.time[k])); timeline(); }
-  frame();
+  if (FIELDS[field][1] && field !== 'radar') { times = G.time.filter(t => t >= Date.now() - 36e5); const k = nearestT(G, Date.now()); ti = Math.max(0, times.indexOf(G.time[k])); timeline(); frame(); }
+  else overlays(field === 'radar' ? pos : times[ti] ?? Date.now(), true);
 }
 
 // Modellagen doorschijnend, zodat kust, wegen en plaatsen zichtbaar blijven
 const FIELD_OP = { rain: .55, wind: .5, gust: .5, temp: .5, cloud: .85, thunder: .6, vis: .75 };
 let knmiDown = 0; // tijdstip waarop KNMI weigerde (limiet); dan 15 minuten de reserve gebruiken
-async function rainviewer(where) {
-  const j = await (await fetch('https://api.rainviewer.com/public/weather-maps.json')).json();
-  return { where, frames: j.radar.past.map(p => ({ ts: p.time * 1000, kind: 'meting', tiles: j.host + p.path + '/256/{z}/{x}/{y}/2/1_1.png' })), src: 'RainViewer' };
+// Boven Nederland de KNMI-radar, daarbuiten RainViewer (alleen gemeten, wel heel Europa)
+const wantSrc = () => regionOf() === 'nl' || map.getZoom() >= 6 ? 'nl' : 'eu';
+let layer = null, pos = 0, radarSeq = 0;
+async function makeReel(want) {
+  if (want === 'nl' && Date.now() - knmiDown > 15 * 60e3) {
+    try {
+      const r = await radarTimes(); if (!r.frames.length) throw new Error('geen beelden');
+      const reel = new Reel(r.frames.map(f => ({ ...f, load: alive => levels(frameUrl(f, RADAR_BBOX, 900), alive) })), RADAR_BBOX, r.now);
+      reel.src = 'KNMI'; return reel;
+    } catch { knmiDown = Date.now(); }
+  }
+  const rv = await rainviewerFrames(want === 'nl' ? 6 : 4, want === 'nl' ? [32, 20, 33, 21] : [7, 4, 9, 6]);
+  const reel = new Reel(rv.frames, rv.bbox, rv.frames[rv.frames.length - 1].ts); reel.src = 'RainViewer';
+  if (want === 'nl') reel.note = 'KNMI-radar even niet bereikbaar, reserve: RainViewer (zonder verwachting).';
+  return reel;
 }
-async function loadRadar() {
-  const where = regionOf();
-  msg('Radarbeelden laden…');
-  try {
-    if ((where === 'nl' || map.getZoom() >= 6) && Date.now() - knmiDown > 15 * 60e3) {
-      try {
-        const r = await radarTimes();
-        if (!r.frames.length) throw new Error('geen beelden');
-        radar = { where, frames: r.frames.map(f => ({ ...f, url: frameUrl(f, RADAR_BBOX, 900) })), bbox: RADAR_BBOX, src: 'KNMI' };
-      } catch { knmiDown = Date.now(); radar = await rainviewer(where); radar.note = 'KNMI-radar even niet bereikbaar, reserve: RainViewer (zonder verwachting).'; }
-    } else radar = await rainviewer(where);
-  } catch (e) { msg('Radar niet bereikbaar: ' + e.message); return; }
-  times = radar.frames.map(f => f.ts);
-  ti = Math.max(0, radar.frames.findLastIndex(f => f.kind === 'meting'));
-  timeline(); msg(radar.note || '');
-  frame();
+async function loadRadar(quiet) {
+  const my = ++radarSeq, want = wantSrc(), old = radar;
+  if (!quiet) msg('Radarbeelden laden…');
+  let reel;
+  try { reel = await makeReel(want); } catch (e) { if (my === radarSeq && !quiet) msg('Radar niet bereikbaar: ' + e.message); return; }
+  if (my !== radarSeq || field !== 'radar') return;
+  reel.want = want; reel.at = Date.now();
+  if (quiet && old?.now === reel.now && old.src === reel.src) { old.at = Date.now(); return; } // nog geen nieuw beeld
+  let shown = false;
+  // Eerste keer: tonen zodra het beeld van nu er is. Bij verversen: pas wisselen als de hele film weer speelbaar is.
+  reel.onLoad = () => {
+    if (my !== radarSeq || field !== 'radar') { reel.dead = true; return; }
+    if (!shown && (!quiet || reel.ready)) { shown = true; if (old && old !== reel) old.dead = true; show(reel, quiet); }
+    if (shown) { bar.buffer(reel.done); radarBars(); readout(); autoplay(); }
+  };
+  reel.onVel = () => layer?.map?.triggerRepaint();
+  reel.load(reel.src !== 'KNMI').catch(() => { if (reel.dead || my !== radarSeq) return; if (reel.src === 'KNMI') { knmiDown = Date.now(); loadRadar(quiet); } else if (!quiet) msg('Radar niet bereikbaar.'); });
+}
+// Reeks in beeld zetten: tijdbalk, kaartlaag en stand op 'nu' (bij verversen blijft het tijdstip staan)
+function show(reel, keep) {
+  const atNow = !keep || (!timer && Math.abs(pos - radar.now) < 6e4); radar = reel; times = reel.F.map(f => f.ts);
+  if (!map.getLayer('wxradar')) { layer = new RadarLayer('wxradar'); map.addLayer(layer, before()); }
+  layer.set(reel); msg(reel.note || '');
+  const ticks = [], span = reel.t1 - reel.t0, st = 18e5, future = reel.t1 > reel.now;
+  for (let t = Math.ceil(reel.t0 / st) * st; t <= reel.t1; t += st) if (Math.abs(t - reel.now) > span * .11) ticks.push([t, hm(t)]);
+  ticks.push([reel.now, 'nu', 'n']);
+  bar.range({ t0: reel.t0, t1: reel.t1, now: future ? reel.now : null, ticks }); bar.buffer(reel.done); radarBars();
+  seek(atNow ? reel.now : Math.max(reel.t0, Math.min(reel.t1, pos)));
   if (!G) loadGrid(true);
-  // alvast vooruit laden, netjes binnen 1 aanvraag per seconde
-  // alvast vooruit laden en inkleuren (de wachtrij houdt 1 aanvraag per seconde aan); eerst rond 'nu'
-  if (radar.src === 'KNMI') { const order = radar.frames.map((f, k) => [Math.abs(k - ti), f]).sort((a, b) => a[0] - b[0]); for (const [, f] of order) recolor(f.url).catch(() => {}); }
 }
+function radarBars() {
+  if (field !== 'radar' || !radar) return;
+  const items = []; let gap = 0;
+  radar.F.forEach((f, k) => { const mm = radar.mmAt(f, place.lon, place.lat); gap = Math.max(gap, k ? f.ts - radar.F[k - 1].ts : 0); if (mm >= .1) { const c = rainRGBA(Math.max(mm, .5)); items.push({ ts: f.ts, h: Math.min(1, .22 + .78 * Math.sqrt(Math.min(mm, 16) / 16)), c: 'rgb(' + c.slice(0, 3).join(',') + ')' }); } });
+  bar.bars(items, radar.F.length > 14 ? 5 * 6e4 : gap);
+}
+function readout() {
+  const mm = radar?.mm(pos, place.lon, place.lat); if (mm == null) return bar.read('');
+  const c = rainRGBA(Math.max(mm, .5)), col = mm < .1 ? '' : ' style="background:rgb(' + c.slice(0, 3).join(',') + ')"';
+  bar.read('<span>' + esc(place.name) + '</span><b><i' + col + '></i>' + (mm < .1 ? 'droog' : mm < .95 ? nl1(mm) + ' mm/u' : r0(mm) + ' mm/u') + '</b>');
+}
+const dur = m => m < 60 ? m + ' min' : Math.floor(m / 60) + ' uur' + (m % 60 ? ' ' + m % 60 : '');
+const rel = min => min === 0 ? 'nu' : min < 0 ? dur(-min) + ' geleden' : 'over ' + dur(min);
+function seek(ts) {
+  if (field !== 'radar') { let best = 0; times.forEach((t, k) => { if (Math.abs(t - ts) < Math.abs(times[best] - ts)) best = k; }); if (best !== ti || !timer) { ti = best; frame(); } return; }
+  if (!radar) return;
+  pos = ts; const r5 = Math.round(ts / 3e5) * 3e5, fut = r5 > radar.now, was = ti;
+  ti = times.reduce((m, t, k) => Math.abs(t - ts) < Math.abs(times[m] - ts) ? k : m, 0);
+  layer?.at(ts, fade);
+  const min = Math.round((r5 - radar.now) / 6e4), txt = rel(min);
+  bar.at(ts, hm(r5), '<em class="' + (fut ? 'fc' : 'ms') + '">' + (fut ? 'Verwacht' : 'Gemeten') + '</em>' + (min ? txt : 'laatste beeld'), hm(r5) + ', ' + (fut ? 'verwacht, ' : 'gemeten, ') + txt);
+  readout(); graphCursor(ts);
+  $('mNow').hidden = !!timer || min === 0;
+  overlays(ts); if (pick && was !== ti) info();
+}
+const toNow = () => { if (field === 'radar') { if (radar) seek(radar.now); } else { seek(Date.now()); } };
+// Nieuwe beelden ophalen zolang je kijkt
+function freshen() { if (map && inView && !document.hidden && field === 'radar' && radar && Date.now() - radar.at > 5.2 * 60e3) { radar.at = Date.now(); loadRadar(true); } }
+// Eén keer vanzelf afspelen zodra de film klaar is en de kaart in beeld staat; na twee rondes rust op 'nu'
+function autoplay() { if (autoDone || timer || !inView || calm.matches || field !== 'radar' || !radar?.ready || document.hidden) return; autoDone = true; play(2); }
 
 function timeline() {
-  $('mT').max = Math.max(0, times.length - 1); $('mT').value = ti; $('mT').disabled = times.length < 2; $('mPlay').disabled = times.length < 2;
+  if (field === 'radar') return;
+  const t0 = times[0], t1 = times[times.length - 1], ticks = [];
+  if (t1 > t0) for (const d = new Date(t0); d <= t1; d.setHours(d.getHours() + 1)) if (d.getHours() === (t1 - t0 > 30 * 36e5 ? 12 : d.getHours() - d.getHours() % 6) && d.getMinutes() === 0) ticks.push([+d, t1 - t0 > 30 * 36e5 ? d.toLocaleDateString('nl-NL', { weekday: 'short' }) : hm(+d)]);
+  bar.range({ t0, t1, step: 36e5, ticks: ticks.length > 9 ? ticks.filter((_, k) => k % 2 === 0) : ticks }); bar.buffer(1); bar.read('');
+  bar.bars(field === 'rain' && G ? times.map(ts => ({ ts, mm: sample(G, 'pr', nearestT(G, ts), place.lon, place.lat) })).filter(x => x.mm >= .1).map(x => { const c = rainRGBA(Math.max(x.mm, .5)); return { ts: x.ts, h: Math.min(1, .22 + .78 * Math.sqrt(Math.min(x.mm, 16) / 16)), c: 'rgb(' + c.slice(0, 3).join(',') + ')' }; }) : [], 36e5);
 }
-function label() {
-  const t = times[ti]; if (t == null) return '';
-  if (field === 'radar' && radar) { const f = radar.frames[ti]; return hm(t) + (f.kind === 'verwachting' ? ' verw.' : ''); }
-  if (field === 'sat' || field === 'light') return hm(t);
-  return when(t).replace(/^vandaag /, '');
-}
-function play() {
-  if (times.length < 2) return; if (ti >= times.length - 1) ti = 0;
-  $('mPlay').textContent = '❚❚'; $('mPlay').setAttribute('aria-label', 'Pauze');
-  // Stap voor stap: de volgende stap begint pas als het beeld er staat, in een vast tempo
-  const pace = field === 'radar' ? 400 : 700, run = timer = {};
+let fade = 1;
+function play(rounds = Infinity) {
+  if (times.length < 2) return;
+  if (field === 'radar') return playRadar(rounds);
+  if (ti >= times.length - 1) ti = 0;
+  // Stap voor stap: de volgende stap begint pas als het beeld er staat, in een vast tempo; aan het eind opnieuw
+  const run = timer = {}; bar.playing(true); $('mNow').hidden = true;
   const step = async () => {
     if (timer !== run) return;
-    ti++; if (ti >= times.length) { ti = times.length - 1; stop(); return; }
-    $('mT').value = ti; const t0 = performance.now();
+    if (!inView || document.hidden) { run.id = setTimeout(step, 400); return; }
+    const last = ti >= times.length - 1; ti = last ? 0 : ti + 1; const t0 = performance.now();
     await frame();
-    if (timer === run) run.id = setTimeout(step, Math.max(60, pace - (performance.now() - t0)));
+    if (timer === run) run.id = setTimeout(step, Math.max(60, (ti >= times.length - 1 ? 1500 : 620) - (performance.now() - t0)));
   };
   run.id = setTimeout(step, 0);
 }
-function stop() { if (timer) clearTimeout(timer.id); timer = null; if ($('mPlay')) { $('mPlay').textContent = '▶'; $('mPlay').setAttribute('aria-label', 'Afspelen'); } }
+// De radarfilm loopt vloeiend door: 18 minuten per seconde, even stilstaan aan het eind en dan zacht terug naar het begin.
+const SPEED = 18 * 6e4 / 1000, HOLD = 1300, FADE = 260;
+function playRadar(rounds) {
+  const run = timer = {}; bar.playing(true); $('mNow').hidden = true; $('flowc').classList.add('rest'); // de windlijntjes even weg: dan zie je alleen de buien bewegen
+  let p = pos >= radar.t1 - 6e4 || rounds < Infinity ? radar.t0 : pos, last = 0, hold = 0, waiting = false;
+  const tick = now => {
+    if (timer !== run) return; run.raf = requestAnimationFrame(tick);
+    if (!inView || document.hidden || field !== 'radar') { last = 0; return; }
+    const dt = last ? Math.min(80, now - last) : 0; last = now;
+    if (!radar.ready) { if (!waiting) { waiting = true; seek(pos); } return; } // nog aan het laden: de ring om de knop loopt vol
+    if (p >= radar.t1) {
+      hold += dt; fade = Math.max(0, Math.min(1, 1 - (hold - HOLD) / FADE)); layer.at(radar.t1, fade);
+      if (hold >= HOLD + FADE) { if (--rounds <= 0) { fade = 1; stop(); toNow(); return; } p = radar.t0; hold = 0; run.in = 0; }
+      return;
+    }
+    p = Math.max(radar.t0, Math.min(radar.t1, p + dt * SPEED));
+    if (run.in != null) { run.in += dt; fade = Math.min(1, run.in / FADE); if (fade === 1) run.in = null; }
+    seek(p);
+  };
+  run.raf = requestAnimationFrame(tick);
+}
+function stop() {
+  if (!timer) return; clearTimeout(timer.id); cancelAnimationFrame(timer.raf); timer = null; fade = 1; $('flowc').classList.remove('rest'); bar?.playing(false);
+  if (field === 'radar' && radar) seek(pos); else if (times.length > 1) $('mNow').hidden = Math.abs(times[ti] - Date.now()) < 36e5;
+}
 
 // ---------- lagen ----------
 const before = () => weatherBefore(map);
 function clearLayers() {
-  for (const id of ['fA', 'fB', 'tiles', 'rv']) { if (map.getLayer(id)) map.removeLayer(id); if (map.getSource(id)) map.removeSource(id); }
+  for (const id of ['fA', 'fB', 'tiles', 'wxradar']) { if (map.getLayer(id)) map.removeLayer(id); if (map.getSource(id)) map.removeSource(id); }
   imgState = { cur: null };
 }
 // Laatste beeldtijd opvragen en vastzetten: anders komen tegels soms van verschillende beelden (naden)
@@ -258,11 +361,11 @@ function addTiles(layer, op) {
 // Twee beeldlagen die in elkaar overvloeien: zo verspringt de animatie niet.
 let imgState = { cur: null };
 function showImage(url, coords, op = .85) {
-  const fade = { duration: timer ? 260 : 0, delay: 0 };
+  const fd = { duration: timer ? 420 : 0, delay: 0 };
   if (!map.getSource('fA')) {
     for (const id of ['fA', 'fB']) {
       map.addSource(id, { type: 'image', url, coordinates: coords });
-      map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-opacity': id === 'fA' ? op : 0, 'raster-opacity-transition': fade, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, before());
+      map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-opacity': id === 'fA' ? op : 0, 'raster-opacity-transition': fd, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, before());
     }
     imgState.cur = 'fA'; return Promise.resolve();
   }
@@ -273,7 +376,7 @@ function showImage(url, coords, op = .85) {
     const swap = () => {
       if (done) return; done = true; map.off('data', onData); clearTimeout(to);
       if (my !== imgSeq || st !== imgState || !map.getLayer(nxt)) return ok(); // inmiddels een nieuwer beeld of een andere laag
-      map.setPaintProperty(nxt, 'raster-opacity-transition', fade); map.setPaintProperty(st.cur, 'raster-opacity-transition', fade);
+      map.setPaintProperty(nxt, 'raster-opacity-transition', fd); map.setPaintProperty(st.cur, 'raster-opacity-transition', fd);
       map.setPaintProperty(nxt, 'raster-opacity', op); map.setPaintProperty(st.cur, 'raster-opacity', 0);
       st.cur = nxt; ok();
     };
@@ -333,24 +436,14 @@ function fieldImage(key, t) {
 
 function frame() {
   if (!map) return Promise.resolve();
+  if (field === 'radar') { overlays(pos, true); return Promise.resolve(); }
   let shown = Promise.resolve();
-  $('mTl').textContent = label();
-  const ts = times[ti] ?? Date.now();
-  if (field === 'radar' && radar) {
-    const f = radar.frames[ti];
-    if (radar.src === 'KNMI') {
-      const want = ti;
-      shown = recolor(f.url).then(u => { if (field === 'radar' && ti === want) return showImage(u, corners(radar.bbox), 1); })
-        .catch(() => { if (field === 'radar' && radar?.src === 'KNMI' && ti === want) { knmiDown = Date.now(); loadRadar(); } }); // KNMI weigert: over op de reserve
-    }
-    else {
-      if (map.getLayer('rv')) { map.removeLayer('rv'); map.removeSource('rv'); }
-      map.addSource('rv', { type: 'raster', tiles: [f.tiles], tileSize: 256, maxzoom: 7, attribution: 'RainViewer' });
-      map.addLayer({ id: 'rv', type: 'raster', source: 'rv', paint: { 'raster-opacity': .85, 'raster-fade-duration': 0 } }, before());
-    }
-  } else if (G && FIELDS[field][1]) { const im = fieldFrame(nearestT(G, ts)); if (im) shown = showImage(im.url, im.coords, FIELD_OP[field] ?? .6); }
-  overlays(ts);
-  if (field === 'radar') { const c = $('mRainG')?.querySelector('.cur'); const cur = radar?.frames?.[ti]?.ts; if (c || cur) rainGraph(); }
+  const ts = times[ti] ?? Date.now(), single = field === 'sat' || field === 'light';
+  if (single) bar.at(ts, hm(ts), '<em class="ms">Gemeten</em>laatste beeld');
+  else { const d = when(ts).split(' '), h = d.pop(); const u = Math.round((ts - Date.now()) / 36e5); bar.at(ts, h, '<em class="fc">' + esc(d.join(' ')) + '</em>' + (u < 1 ? 'nu' : u < 48 ? 'over ' + u + ' uur' : 'over ' + Math.round(u / 24) + ' dagen'), when(ts)); }
+  if (G && FIELDS[field][1]) { const im = fieldFrame(nearestT(G, ts)); if (im) shown = showImage(im.url, im.coords, FIELD_OP[field] ?? .6); }
+  $('mNow').hidden = !!timer || single || Math.abs(ts - Date.now()) < 36e5;
+  overlays(ts, true);
   if (pick) info();
   return shown;
 }
@@ -363,7 +456,9 @@ function fieldFrame(t) {
 }
 
 // Isobaren, H/L, waarden bij plaatsen
-function overlays(ts) {
+let ovKey = '';
+function overlays(ts, force) {
+  const key = (G ? nearestT(G, ts) : -1) + field; if (!force && key === ovKey) return; ovKey = key; // tijdens het afspelen alleen bij een nieuw uur
   const t = G ? nearestT(G, ts) : 0, empty = { type: 'FeatureCollection', features: [] };
   const set = (id, data) => { if (map.getSource(id)) map.getSource(id).setData(data); else map.addSource(id, { type: 'geojson', data }); };
   const dark = isDark(), ink = dark ? '#eafffc' : '#0a2b2b', halo = dark ? 'rgba(3,26,26,.9)' : 'rgba(255,255,255,.95)';
@@ -397,10 +492,11 @@ async function marker() {
 }
 function info() {
   if (!pick || !G) return;
+  const rw = field === 'radar' && radar?.around(pos), rm = rw ? radar.mmAt(rw.f < .5 ? rw.a : rw.b, pick[0], pick[1]) : null;
   const t = nearestT(G, times[ti] ?? Date.now()), v = k => sample(G, k, t, pick[0], pick[1]);
   if (isNaN(v('temp'))) { $('mInfo').innerHTML = 'Geen modelgegevens voor deze plek. Kies "Europa" om verder weg te kijken.'; return; }
   const cape = v('cape'), pr = v('pr'), sn = v('snow'), vis = v('vis');
-  const rows = [['Temperatuur', r0(v('temp')) + ' °C'], [sn > 0.05 ? 'Sneeuw' : 'Neerslag', sn > 0.05 ? nl1(sn) + ' cm/u' : pr >= 0.05 ? nl1(pr) + ' mm/u' : 'droog'],
+  const rows = [...(rm == null ? [] : [['Radar om ' + hm((rw.f < .5 ? rw.a : rw.b).ts), rm < .1 ? 'droog' : nl1(rm) + ' mm/u']]), ['Temperatuur', r0(v('temp')) + ' °C'], [sn > 0.05 ? 'Sneeuw' : 'Neerslag', sn > 0.05 ? nl1(sn) + ' cm/u' : pr >= 0.05 ? nl1(pr) + ' mm/u' : 'droog'],
     ['Wind', DIR[dirI(v('wd'))] + ' ' + bft(v('ws')) + ' Bft, ' + r0(v('ws')) + ' km/u'], ['Windstoten', r0(v('wg')) + ' km/u'], ['Luchtdruk', r0(v('p')) + ' hPa'],
     ['Bewolking', r0(v('cloud')) + '%', G?.v.cl ? 'laag ' + r0(v('cl')) + '%, middel ' + r0(v('cm')) + '%, hoog ' + r0(v('ch')) + '%' : ''], ['Zicht', vis >= 10000 ? 'meer dan 10 km' : vis >= 1000 ? nl1(vis / 1000) + ' km' : r0(vis / 10) * 10 + ' m'], ['Onweer', pr >= .2 && cape >= 300 ? 'kans (CAPE ' + r0(cape) + ')' : cape >= 100 && pr >= .2 ? 'klein' : 'geen']];
   $('mInfo').innerHTML = '<b>' + nl1(pick[1]) + '° N, ' + nl1(pick[0]) + '° O · ' + esc(when(G.time[t])) + '</b><div class="kv">' + rows.map(([l, x, e]) => '<div><span>' + l + '</span><b>' + x + (e ? '<em>' + e + '</em>' : '') + '</b></div>').join('') + '</div><span class="tag">Uit het modelraster van Open-Meteo, afgerond op de dichtstbijzijnde rasterpunten.</span>';
@@ -416,7 +512,7 @@ class Flow {
   constructor(map, cv) { this.map = map; this.cv = cv; this.data = null; this.parts = []; this.raf = 0; this.calm = matchMedia('(prefers-reduced-motion: reduce)');
     map.on('movestart', () => this.clear()); map.on('moveend', () => this.reseed()); new ResizeObserver(() => this.size()).observe(map.getContainer()); this.size(); }
   size() { const r = this.map.getContainer().getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1); this.W = r.width; this.H = r.height; this.cv.width = r.width * d; this.cv.height = r.height * d; this.cv.style.width = r.width + 'px'; this.cv.style.height = r.height + 'px'; this.cx = this.cv.getContext('2d'); this.cx.setTransform(d, 0, 0, d, 0, 0); this.reseed(); }
-  set(d) { this.data = d; this.reseed(); }
+  set(d) { const run = this.data && d; this.data = d; if (!run) this.reseed(); }
   clear() { this.cx?.clearRect(0, 0, this.W, this.H); }
   reseed() { cancelAnimationFrame(this.raf); this.clear(); if (!this.data) return; const n = Math.round(this.W * this.H / 900); this.parts = Array.from({ length: n }, () => this.spawn()); this.loop(); }
   spawn() { return { x: Math.random() * this.W, y: Math.random() * this.H, age: Math.random() * 80 }; }
@@ -438,5 +534,5 @@ class Flow {
 
 export async function themeChanged() {
   if (!map) return;
-  await restyle(map, () => { imgState = { cur: null }; const f = field; field = null; setField(f); });
+  await restyle(map, () => { imgState = { cur: null }; layer = null; ovKey = ''; const f = field; field = null; setField(f); });
 }

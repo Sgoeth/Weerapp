@@ -67,18 +67,25 @@ function extra() {
   if (as?.aq) S.aq = { name: 'Luchtkwaliteit en pollen', s: as.aq, what: 'Open-Meteo, CAMS Europa' };
   if (as?.sea) S.sea = { name: 'Zee bij Egmond', s: as.sea, what: 'Open-Meteo Marine' };
   if (g) S.tide = { name: 'Getij IJmuiden', s: g, what: 'Rijkswaterstaat' };
-  return { nowcast: nc && !nc.error ? nc.data : null, warnings: w ? { items: w.data, error: w.error, at: w.at } : null, sources: S };
+  return { nowcast: nc && !nc.error ? nc.data : null, warnings: w ? { items: w.data, error: w.error, at: w.at } : null, sources: S, loc: current() };
 }
 async function side(force) {
-  await Promise.all([loadHulp(force), (async () => { asMod = asMod || await import('./airsea.js'); as = await asMod.loadAirSea(force, current()); })()]);
-  asMod.renderAirSea(as, hulp?.getij);
+  const loc = current();
+  await Promise.all([loadHulp(force), (async () => { asMod = asMod || await import('./airsea.js'); const r = await asMod.loadAirSea(force, loc); if (current().key === loc.key) as = r; })()]);
+  if (current().key === loc.key) asMod.renderAirSea(as, hulp?.getij, loc); // intussen een andere plek gekozen: niet tekenen
 }
-const pushNC = () => nlmap?.setNowcast?.(nc && !nc.error ? nc.data : null, current().name);
+const pushNC = () => nlmap?.setNowcast?.(nc && !nc.error ? nc.data : null, current());
+// Alle tijden zijn Nederlandse tijd. Zeg dat erbij als het op de gekozen plek een ander uur is.
+function tzNote(loc) {
+  let el = $('tzNote'), t = '';
+  try { const tz = loc.key === 'gps' ? Intl.DateTimeFormat().resolvedOptions().timeZone : loc.tz, h = z => new Date().toLocaleString('nl-NL', { timeZone: z, hour: '2-digit', minute: '2-digit' }); if (tz && h(tz) !== h('Europe/Amsterdam')) t = 'Tijden zijn Nederlandse tijd. Daar is het nu ' + h(tz) + '.'; } catch { /* onbekende tijdzone */ }
+  el.textContent = t; el.hidden = !t;
+}
 async function refresh(force) {
   const ncP = nowcastNL(); // eerst in de KNMI-wachtrij, vóór de kaartbeelden
   const sideP = side(force).catch(e => console.error(e));
   const loc = current();
-  $('placeName').textContent = loc.name;
+  $('placeName').textContent = loc.name; tzNote(loc);
   const st = await load(force, loc);
   if (current().key !== loc.key) return; // intussen een andere plek gekozen
   state = st;

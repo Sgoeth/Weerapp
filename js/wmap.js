@@ -34,12 +34,29 @@ function darken(c) {
 function lightText(c) { const p = parse(c); if (!p) return c; const [h, s] = rgb2hsl(p[0], p[1], p[2]); const [r, g, b] = hsl2rgb(h, s * .4, .85); return 'rgba(' + r + ',' + g + ',' + b + ',' + p[3] + ')'; }
 const deep = (v, f) => typeof v === 'string' ? f(v) : Array.isArray(v) ? v.map(x => deep(x, f)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x, f)])) : v;
 
-export async function style() {
+// Rustige ondergrond: land en water bijna effen, wegen dun en grijs, geen winkels en bushaltes. Dan vallen de buien op.
+function quieten(st, dark) {
+  const land = dark ? '#0d1f22' : '#f3f5f4', water = dark ? '#06141a' : '#d3e2ea', green = dark ? '#122a2a' : '#e6ede6', town = dark ? '#16292c' : '#e7eae9';
+  const road = dark ? 'rgba(150,185,190,.13)' : '#ffffff', big = dark ? 'rgba(160,195,200,.24)' : '#c9d2d4', cas = dark ? 'rgba(0,0,0,0)' : 'rgba(190,200,203,.55)';
+  st.layers = st.layers.filter(l => !/^(poi_|highway-shield|road_shield|natural_earth|landcover_wetland|building-3d|road_area_pattern)/.test(l.id));
+  for (const l of st.layers) {
+    const p = l.paint ||= {}, id = l.id;
+    if (id === 'background') p['background-color'] = land;
+    else if (id === 'water') p['fill-color'] = water;
+    else if (/^waterway_/.test(id) && l.type === 'line') { p['line-color'] = dark ? '#0b2029' : '#c3d6e0'; }
+    else if (/^(park|landcover|landuse_(pitch|track|cemetery))/.test(id)) { if (l.type === 'fill') { p['fill-color'] = green; delete p['fill-outline-color']; } else p['line-opacity'] = 0; }
+    else if (/^(landuse|building|aeroway)/.test(id)) { if (l.type === 'fill') { p['fill-color'] = town; delete p['fill-outline-color']; } else p['line-color'] = town; }
+    else if (/^(road|bridge|tunnel)_/.test(id) && l.type === 'line') p['line-color'] = /casing/.test(id) ? cas : /motorway|trunk/.test(id) ? big : road;
+    else if (/^boundary/.test(id)) { p['line-color'] = dark ? 'rgba(190,220,225,.45)' : 'rgba(60,80,90,.45)'; }
+    else if (l.type === 'symbol' && p['text-color'] && /^label_/.test(id)) { p['text-color'] = dark ? (/city|country/.test(id) ? '#e6f3f4' : '#a9c2c5') : (/city|country/.test(id) ? '#16302f' : '#52696b'); p['text-halo-color'] = dark ? 'rgba(6,20,26,.8)' : 'rgba(255,255,255,.85)'; }
+  }
+}
+export async function style(quiet) {
   if (!styleCache) styleCache = await (await fetch(STYLE_URL)).json();
   const st = structuredClone(styleCache), dark = isDark();
   for (const l of st.layers) {
     if (l.type === 'symbol' && l.layout?.['text-field']) l.layout['text-field'] = ['coalesce', ['get', 'name:nl'], ['get', 'name:latin'], ['get', 'name']];
-    if (!dark || !l.paint) continue;
+    if (quiet || !dark || !l.paint) continue;
     for (const k of Object.keys(l.paint)) {
       if (k === 'text-color') l.paint[k] = deep(l.paint[k], lightText);
       else if (k === 'text-halo-color') l.paint[k] = 'rgba(3,26,26,.85)';
@@ -47,6 +64,7 @@ export async function style() {
     }
     if (l.type === 'raster') l.paint['raster-brightness-max'] = 0.35;
   }
+  if (quiet) quieten(st, dark);
   return st;
 }
 export const firstLabel = map => map.getStyle().layers.find(l => l.type === 'symbol')?.id;
@@ -56,17 +74,17 @@ export function weatherBefore(map) {
   if (!map.getLayer('wx-coast')) {
     const first = map.getStyle().layers.find(l => /^(tunnel_|road_|bridge_|boundary)/.test(l.id))?.id || firstLabel(map);
     const dark = isDark();
-    map.addLayer({ id: 'wx-coast', type: 'line', source: 'openmaptiles', 'source-layer': 'water', filter: ['!=', ['get', 'class'], 'swimming_pool'],
-      paint: { 'line-color': dark ? 'rgba(190,230,240,.55)' : 'rgba(20,70,110,.5)', 'line-width': ['interpolate', ['linear'], ['zoom'], 4, .5, 9, 1.1, 12, 1.4] } }, first);
+    map.addLayer({ id: 'wx-coast', type: 'line', source: 'openmaptiles', 'source-layer': 'water', filter: map._quiet ? ['match', ['get', 'class'], ['ocean'], true, ['lake'], ['<', ['zoom'], 9], false] : ['!=', ['get', 'class'], 'swimming_pool'],
+      paint: { 'line-color': map._quiet ? (dark ? 'rgba(170,215,225,.5)' : 'rgba(70,110,130,.55)') : dark ? 'rgba(190,230,240,.55)' : 'rgba(20,70,110,.5)', 'line-width': ['interpolate', ['linear'], ['zoom'], 4, .5, 9, 1.1, 12, 1.4] } }, first);
   }
   return 'wx-coast';
 }
 
 export async function createMap(el, opt) {
   const ml = await loadLib();
-  const map = new ml.Map({ container: el, style: await style(), center: opt.center, zoom: opt.zoom, attributionControl: { compact: true },
+  const map = new ml.Map({ container: el, style: await style(opt.quiet), center: opt.center, zoom: opt.zoom, attributionControl: { compact: true },
     dragRotate: false, pitchWithRotate: false, touchPitch: false, maxZoom: 13, fadeDuration: 0, ...opt.extra });
-  map.touchZoomRotate.disableRotation();
+  map._quiet = opt.quiet; map.touchZoomRotate.disableRotation();
   map.addControl(new ml.NavigationControl({ showCompass: false }), 'bottom-right');
   await new Promise(r => map.once('load', r));
   // Bronvermelding ingeklapt starten (i-knopje), anders bedekt die een deel van de kaart
@@ -74,11 +92,12 @@ export async function createMap(el, opt) {
   return map;
 }
 // Na een thema-wissel de stijl opnieuw zetten en eigen lagen terugzetten.
-export async function restyle(map, readd) { map.setStyle(await style(), { diff: false }); map.once('style.load', readd); }
+export async function restyle(map, readd) { map.setStyle(await style(map._quiet), { diff: false }); map.once('style.load', readd); }
 
 // ---------- kleurschalen in duidelijke klassen ----------
 // Lichte regen bewust doorzichtig: motregen mag de kaart niet wegdrukken.
-const RAIN = [[0.1, [130, 195, 255, .32]], [0.3, [85, 160, 245, .5]], [1, [40, 115, 230, .72]], [2, [25, 80, 200, .85]], [4, [250, 205, 45, .93]], [8, [245, 135, 25, .95]], [16, [220, 40, 45, .95]], [40, [145, 25, 160, .95]]];
+const RAIN = [[0.1, [120, 196, 255, .42]], [0.3, [74, 160, 248, .62]], [1, [34, 112, 230, .8]], [2, [22, 74, 196, .88]], [2.9, [20, 140, 150, .9]], [3.6, [150, 200, 70, .92]], [4.4, [252, 208, 48, .94]], [8, [246, 134, 28, .95]], [16, [222, 38, 48, .95]], [40, [150, 28, 168, .95]]];
+export const rainWord = v => v < 0.1 ? 'droog' : v < 1 ? 'lichte regen' : v < 4 ? 'matige regen' : v < 16 ? 'zware regen' : 'zeer zware regen';
 const L = Math.log;
 // mm per uur → [r, g, b, a 0-255], vloeiend op een logschaal
 export function rainRGBA(mm) {

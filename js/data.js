@@ -102,6 +102,24 @@ export function build(fc, ens) {
   return { hours, days, now, ensemble: !!ensIdx };
 }
 
+// De eerste 2 uur weet de radar het beter dan het model. Eén keer hier samenvoegen, dan zeggen kop, uurstrook, tegels en dagen hetzelfde.
+// Neerslag bij uur ts is gevallen in het uur vóór ts.
+export function withRadar(M, nc) {
+  const now = Date.now(), pts = (nc || []).filter(x => x.ts >= now - 5 * 60e3 && x.mm != null);
+  if (pts.length < 12) return M;
+  const end = pts[pts.length - 1].ts, dryCode = c => c == null ? 3 : c >= 80 ? 3 : c >= 45 ? 2 : 1;
+  const hours = M.hours.map(o => {
+    const from = Math.max(now, o.ts - 36e5), to = Math.min(end, o.ts); if (to - from < 5 * 60e3) return o;
+    const mm = pts.filter(x => x.ts > from && x.ts <= to).reduce((s, x) => s + (x.mm >= 0.1 ? x.mm / 12 : 0), 0), rest = Math.max(0, o.ts - end) / 36e5, was = o.pr ?? 0;
+    const pr = mm + was * rest, snowy = was > 0 ? (o.snow ?? 0) / was : o.temp <= 0.5 ? 0.7 : 0, showery = was > 0 ? (o.showers ?? 0) / was : 0;
+    const wet = pr >= 0.05, isP = c => c >= 51 && c < 95;
+    return { ...o, pr, snow: pr * snowy, showers: pr * showery, rain: snowy ? 0 : pr * (1 - showery), radar: rest < 0.25,
+      code: wet && !(o.code >= 51) ? (snowy ? 71 : 61) : !wet && isP(o.code) ? dryCode(o.cloud) : o.code };
+  });
+  const wetNow = pts.slice(0, 2).some(x => x.mm >= 0.1), c = M.now.code;
+  return { ...M, hours, now: { ...M.now, code: wetNow && !(c >= 51) ? (M.now.temp <= 0.5 ? 71 : 61) : !wetNow && c >= 51 && c < 95 ? dryCode(M.now.cloud) : c } };
+}
+
 function first(d, v, i) {
   for (const m of MODELS) { const a = d[v + '_' + m]; if (a && a[i] != null) return a[i]; }
   return d[v]?.[i] ?? null;
