@@ -1,0 +1,29 @@
+# Elk uur: verwachting voor Alkmaar op de branch weer-data zetten, voor de artifact-versie van de app in Claude.
+name: Weerdata voor artifact
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+  push:
+    paths: ['tools/weerdata.mjs', '.github/workflows/weerdata.yml']
+permissions:
+  contents: write
+concurrency: weerdata
+jobs:
+  weerdata:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node tools/weerdata.mjs
+      - name: Bewaren op weer-data
+        run: |
+          cd uit
+          git init -q -b weer-data
+          git config user.name "weer-hulpstap"
+          git config user.email "actions@users.noreply.github.com"
+          git add weer.json && git commit -qm "Weerdata"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" weer-data
