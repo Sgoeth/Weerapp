@@ -1,7 +1,11 @@
-// Tornado VS: risico (SPC), waarschuwingen (NWS), ingrediënten (HRRR), SPC-analyse, tornado's (meldingen en schadeonderzoek).
+// Stormen VS: submenu met tornado's, orkanen, winterweer en ander zwaar weer (die laatste drie in storms.js).
+// Tornado's: risico (SPC), waarschuwingen (NWS), ingrediënten (HRRR), SPC-analyse, tornado's (meldingen en schadeonderzoek).
 import { cached, getJson } from './net.js';
 import { esc } from './nl.js';
+import { I } from './icons.js';
 import { nl1, r0 } from './text.js';
+import { states, stateOf, statesIn, listNL } from './states.js';
+import * as S from './storms.js';
 
 const $ = id => document.getElementById(id);
 const CT = 'America/Chicago';
@@ -12,38 +16,10 @@ const PLACES = [['Oklahoma City', 35.47, -97.52], ['Wichita', 37.69, -97.34], ['
 const RISK = { TSTM: ['#c1e9c1', 0, 'gewone onweersbuien'], MRGL: ['#66a366', 1, 'marginaal'], SLGT: ['#f6f67f', 2, 'licht'], ENH: ['#e6c27f', 3, 'verhoogd'], MDT: ['#e67f7f', 4, 'matig'], HIGH: ['#ff7fff', 5, 'hoog'] };
 const HEADS = ['Geen zware onweersbuien verwacht', 'Marginaal risico op zware buien', 'Licht risico op zware buien', 'Verhoogd risico op zware buien', 'Matig risico: gevaarlijke buien', 'Hoog risico: uitbraak van zware buien'];
 
-let day = 1, list = 'season', withEF2 = false, place = +(localStorage.getItem('weer:usplace') || 0), built = false, D = {};
+let day = 1, list = 'season', withEF2 = false, place = +(localStorage.getItem('weer:usplace') || 0), built = false, D = {}, mode = localStorage.getItem('weer:usmode') || 'tor', torLevel = null;
 export const ct = ts => new Date(ts).toLocaleString('nl-NL', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: CT });
 export const nlTime = ts => new Date(ts).toLocaleString('nl-NL', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Amsterdam' });
 const both = ts => ct(ts) + ' daar (' + nlTime(ts) + ' bij jou)';
-
-// ---------- staten (voor "waar") ----------
-let STATES = null;
-async function states() {
-  if (STATES) return STATES;
-  const topo = await (await fetch('data/states-10m.json')).json();
-  const { scale, translate } = topo.transform;
-  const arcs = topo.arcs.map(a => { let x = 0, y = 0; return a.map(([dx, dy]) => { x += dx; y += dy; return [x * scale[0] + translate[0], y * scale[1] + translate[1]]; }); });
-  const ring = ids => { const out = []; for (const i of ids) { const a = i < 0 ? arcs[~i].slice().reverse() : arcs[i]; out.push(...(out.length ? a.slice(1) : a)); } return out; };
-  STATES = topo.objects.states.geometries.map(g => ({ name: g.properties.name, polys: (g.type === 'Polygon' ? [g.arcs] : g.arcs).map(p => p.map(ring)) }));
-  return STATES;
-}
-function inRing(x, y, r) { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, yi] = r[i], [xj, yj] = r[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; }
-const inPoly = (x, y, p) => inRing(x, y, p[0]) && !p.slice(1).some(h => inRing(x, y, h));
-export const stateOf = (lon, lat) => STATES ? (STATES.find(s => s.polys.some(p => inPoly(lon, lat, p))) || {}).name || '' : '';
-const polysOf = g => g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : g.type === 'GeometryCollection' ? g.geometries.flatMap(polysOf) : [];
-// Welke staten liggen (grotendeels) in deze vlakken? Raster van punten, geteld per staat.
-function statesIn(features) {
-  const cnt = {};
-  for (const f of features) for (const p of polysOf(f.geometry)) {
-    let [x0, y0, x1, y1] = [180, 90, -180, -90];
-    for (const [x, y] of p[0]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
-    const st = Math.max((x1 - x0) / 25, (y1 - y0) / 25, 0.15);
-    for (let x = x0; x <= x1; x += st) for (let y = y0; y <= y1; y += st) if (inPoly(x, y, p)) { const s = stateOf(x, y); if (s) cnt[s] = (cnt[s] || 0) + 1; }
-  }
-  return Object.entries(cnt).sort((a, b) => b[1] - a[1]).map(e => e[0]);
-}
-const listNL = a => a.length <= 1 ? a.join('') : a.slice(0, -1).join(', ') + ' en ' + a[a.length - 1];
 
 // ---------- ophalen ----------
 const valid = fc => fc?.features?.filter(f => !f.properties.EXPIRE_ISO || Date.parse(f.properties.EXPIRE_ISO) > Date.now()) || [];
@@ -68,7 +44,9 @@ async function loadAll(force) {
 // ---------- tekenen ----------
 function skeleton() {
   $('p-us').innerHTML = `
-  <section class="card" aria-live="polite">
+  <nav class="stnav" id="stNav" aria-label="Soort storm"></nav>
+  <section class="card st" id="stHead" data-m="st" aria-live="polite" hidden><h2 class="skel">Even geduld</h2></section>
+  <section class="card" data-m="tor" aria-live="polite">
    <div class="row seg" id="usDay" style="margin:0 0 8px"></div>
    <h2 id="usHead" class="skel">Even geduld</h2><p id="usText" style="margin:6px 0 0"></p>
    <div class="risk" id="usRisk"></div><div class="risklab"><span>onweer</span><span>marg.</span><span>licht</span><span>verh.</span><span>matig</span><span>hoog</span></div>
@@ -76,7 +54,8 @@ function skeleton() {
    <p class="status" id="usStatus"></p>
   </section>
   <section class="card" id="usmapCard" hidden><div id="usmap"></div></section>
-  <section class="card"><h2>Ingrediënten</h2>
+  <section class="card st" id="stMore" data-m="st" hidden></section>
+  <section class="card" data-m="tor"><h2>Ingrediënten</h2>
    <div class="row seg" id="usPlace"></div>
    <p class="tag" id="ingWhen"></p><div class="ing" id="ing"></div><p id="ingTxt" style="margin:8px 0 0;font-size:14.5px"></p>
    <details class="more"><summary>Wat betekenen deze waarden?</summary><div class="tag" style="font-size:13.5px">
@@ -88,13 +67,13 @@ function skeleton() {
     <p><b>STP</b>: alles samen in één getal. Boven 1 komen zware tornado's (EF2+) vaker voor, boven 4 is het uitzonderlijk.</p>
     <p>Berekend uit het HRRR-model van NOAA via Open-Meteo. Schering en SRH zijn benaderd uit drukniveaus en kunnen enkele tientallen procenten afwijken van de officiële SPC-analyse.</p></div></details>
   </section>
-  <section class="card"><h2>Officiële SPC-analyse</h2><p class="tag">Elk uur ververst. Veeg voor de volgende kaart, tik om te vergroten.</p><div class="gal" id="gal"></div></section>
-  <section class="card"><h2>Tornado's</h2>
+  <section class="card" data-m="tor"><h2>Officiële SPC-analyse</h2><p class="tag">Elk uur ververst. Veeg voor de volgende kaart, tik om te vergroten.</p><div class="gal" id="gal"></div></section>
+  <section class="card" data-m="tor"><h2>Tornado's</h2>
    <div class="row seg" id="usList"></div><div class="counts" id="usCounts"></div><div id="usTor"></div>
    <button class="ghost wide" id="usMore" hidden>Toon alles</button>
    <p class="tag" id="usTorSrc"></p></section>
   <details class="card more"><summary><h2 style="display:inline">Bronnen</h2></summary><div class="src" id="usSrc"></div>
-   <p class="tag">Storm Prediction Center (SPC) en National Weather Service (NWS), publiek domein. Meldingen via Iowa Environmental Mesonet. Schadeonderzoek: NWS Damage Assessment Toolkit (voorlopig). Model: HRRR via Open-Meteo (CC BY 4.0).</p></details>`;
+   <p class="tag">Storm Prediction Center (SPC), National Hurricane Center (NHC), Weather Prediction Center (WPC) en National Weather Service (NWS), publiek domein. Meldingen via Iowa Environmental Mesonet. Schadeonderzoek: NWS Damage Assessment Toolkit (voorlopig). Model: HRRR via Open-Meteo (CC BY 4.0).</p></details>`;
   const g = [['stpc', 'STP: kans op zware tornado\'s'], ['srh1', 'SRH 0–1 km: draaiing vlak boven de grond'], ['mlcp', 'CAPE: energie voor onweer'], ['eshr', 'Windschering: of buien gaan roteren'], ['lclh', 'LCL: hoogte wolkenbasis']];
   $('gal').innerHTML = g.map(([k, t]) => '<figure><a href="https://www.spc.noaa.gov/exper/mesoanalysis/s19/' + k + '/' + k + '.gif" target="_blank" rel="noopener"><img loading="lazy" src="https://www.spc.noaa.gov/exper/mesoanalysis/s19/' + k + '/' + k + '.gif?t=' + Math.floor(Date.now() / 36e5) + '" alt="SPC-kaart: ' + t + '"></a><figcaption>' + t + '</figcaption></figure>').join('');
 }
@@ -106,7 +85,7 @@ function chipRow(el, items, isOn, click) {
 
 function render() {
   chipRow('usDay', [['Vandaag', 1], ['Morgen', 2]], v => v === day, async v => { day = v; await loadAll(); render(); });
-  risk(); warnings(); tornados(); sources();
+  risk(); warnings(); tornados(); sources(); nav();
   chipRow('usPlace', PLACES.map((p, i) => [p[0], i]), v => v === place, v => { place = v; localStorage.setItem('weer:usplace', v); ingredients(); });
 }
 
@@ -183,7 +162,7 @@ function more(show, fn) { const b = $('usMore'); b.hidden = !show; b.onclick = (
 
 function sources() {
   const line = (n, s) => { if (!s) return ''; const cls = s.error ? (s.data ? 'old' : 'fail') : 'ok'; return '<div><span class="' + cls + '">' + n + '</span><span>' + (s.error ? 'niet bereikbaar' + (s.data ? ', laatste ' + nlTime(s.at) : '') : nlTime(s.at)) + '</span></div>'; };
-  $('usSrc').innerHTML = line('SPC-verwachting', D.cat) + line('NWS-waarschuwingen', D.alerts) + line('Meldingen 24 uur', D.lsr) + line('Schadeonderzoek', D.dat) + line('HRRR-ingrediënten', D.ing);
+  $('usSrc').innerHTML = line('SPC-verwachting', D.cat) + line('NWS-waarschuwingen', D.alerts) + line('Meldingen 24 uur', D.lsr) + line('Schadeonderzoek', D.dat) + line('HRRR-ingrediënten', D.ing) + S.sourceLines().map(([n, x]) => line(n, x)).join('');
 }
 
 // ---------- ingrediënten uit HRRR ----------
@@ -237,12 +216,39 @@ async function ingredients() {
     : 'Geen tornadoweer hier: ' + LACK[lack] + '.';
 }
 
+// ---------- submenu ----------
+function usNow() { // stand van tornado's en onweer, voor het menu
+  const fs = (D.alerts?.data?.features || []).filter(f => Date.parse(f.properties.expires || f.properties.ends) > Date.now()), n = e => fs.filter(f => f.properties.event === e).length;
+  if (day === 1) { const l = D.cat?.data ? Math.max(-1, ...valid(D.cat.data).map(f => RISK[f.properties.LABEL]?.[1] ?? -1)) : null;
+    torLevel = l == null && !D.alerts?.data ? null : n('Tornado Warning') ? 3 : n('Tornado Watch') || l >= 4 ? 2 : l >= 2 ? 1 : 0; }
+  return { tor: torLevel, sv: n('Severe Thunderstorm Warning') };
+}
+function nav() {
+  const L = S.levels(usNow());
+  if (!$('stNav').children.length) { $('stNav').innerHTML = S.MODES.map(([k, n, ic]) => `<button data-k="${k}">${I(ic)}<b>${n}</b><small></small></button>`).join(''); $('stNav').onclick = e => { const b = e.target.closest('button'); if (b && b.dataset.k !== mode) setMode(b.dataset.k); }; }
+  for (const b of $('stNav').children) { const l = L[b.dataset.k]; b.setAttribute('aria-pressed', b.dataset.k === mode); b.dataset.l = l ?? ''; b.lastElementChild.textContent = S.WORD(l); }
+}
+function sections() { document.querySelectorAll('#p-us [data-m]').forEach(e => { e.hidden = (e.dataset.m === 'tor') !== (mode === 'tor'); }); }
+async function setMode(m) {
+  mode = m; localStorage.setItem('weer:usmode', m); sections(); nav();
+  if (m === 'tor') { us_map?.setMode?.(null); if (!D.ing) ingredients(); } else { $('stHead').innerHTML = '<h2 class="skel">Even geduld</h2>'; $('stMore').innerHTML = ''; }
+  await storms();
+}
+let stSeq = 0, stTimer = 0, tries = 0;
+async function storms() {
+  const my = ++stSeq; await S.load(mode); if (my !== stSeq) return; // intussen iets anders gekozen
+  nav(); sources(); S.render(usNow(), storms, box => us_map?.focus?.(box)); us_map?.setMode?.(S.mapSpec());
+  const w = S.recheck(); clearTimeout(stTimer); tries = w ? tries + 1 : 0;
+  if (w && tries <= 8) stTimer = setTimeout(() => { if (!document.hidden && !$('p-us').hidden) storms(); }, w);
+}
+
 let us_map = null;
 export async function show() {
   if (!built) { skeleton(); built = true; }
-  await loadAll(); render(); ingredients();
-  try { us_map = us_map || await import('./usmap.js'); us_map.init?.(D); } catch { /* kaart volgt */ }
+  sections(); nav();
+  const st = storms(); await loadAll(); render(); if (mode === 'tor') ingredients();
+  try { us_map = us_map || await import('./usmap.js'); const go = us_map.init?.(D, mode); await st; await go; us_map.setMode?.(S.mapSpec()); } catch { /* kaart volgt */ }
 }
-export async function refresh() { if (!built || $('p-us').hidden) return; await loadAll(); render(); us_map?.update?.(D); }
+export async function refresh() { if (!built || $('p-us').hidden) return; await Promise.all([loadAll(), document.hidden ? 0 : storms()]); render(); us_map?.update?.(D); }
 export function rerender() { if (built) { render(); us_map?.restyle?.(); } }
 setInterval(() => refresh(), 2 * 60e3); // waarschuwingen veranderen snel

@@ -1,7 +1,7 @@
 // Bewaart de app zelf, zodat hij zonder internet opent. De weergegevens bewaart de app zelf in localStorage.
 // Verhoog VERSION bij elke wijziging, dan haalt de telefoon de nieuwe versie op.
-const VERSION = 'weer-v15';
-const SHELL = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/data.js', 'js/text.js', 'js/net.js', 'js/nl.js', 'js/us.js',
+const VERSION = 'weer-v16';
+const SHELL = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/data.js', 'js/text.js', 'js/net.js', 'js/nl.js', 'js/us.js', 'js/states.js', 'js/storms.js',
   'js/knmi.js', 'js/radar.js', 'js/nexrad.js', 'js/scrub.js', 'js/wmap.js', 'js/grid.js', 'js/nlmap.js', 'js/usmap.js', 'js/airsea.js', 'js/push.js', 'js/config.js', 'js/places.js', 'js/icons.js', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'data/states-10m.json',
   'fonts/figtree.woff2', 'fonts/bricolage-700.woff2', 'icons/icon-180.png', 'icons/icon-192.png', 'manifest.webmanifest'];
 
